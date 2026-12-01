@@ -1,10 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+using SmartSchool.API.Authorization;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
@@ -44,10 +46,14 @@ builder.Services.Configure<JwtSettings>(
 builder.Services.Configure<SeedSettings>(
     builder.Configuration.GetSection(SeedSettings.SectionName));
 
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IRoleResolutionService, RoleResolutionService>();
+builder.Services.AddScoped<IAuthorizationHandler, InstitutionRoleHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, PlatformAdminHandler>();
 builder.Services.AddScoped<DbSeeder>();
 
 builder.Services
@@ -77,7 +83,25 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(PolicyNames.PlatformAdmin, policy =>
+        policy.AddRequirements(new PlatformAdminRequirement()))
+    .AddPolicy(PolicyNames.InstitutionAdmin, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(RoleNames.InstitutionAdmin)))
+    .AddPolicy(PolicyNames.InstitutionManager, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(
+            RoleNames.InstitutionManager,
+            RoleNames.InstitutionAdmin)))
+    .AddPolicy(PolicyNames.Teacher, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(RoleNames.Teacher)))
+    .AddPolicy(PolicyNames.Student, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(RoleNames.Student)))
+    .AddPolicy(PolicyNames.Parent, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(RoleNames.Parent)))
+    .AddPolicy(PolicyNames.StudentOrParent, policy =>
+        policy.AddRequirements(new InstitutionRoleRequirement(
+            RoleNames.Student,
+            RoleNames.Parent)));
 
 var app = builder.Build();
 
