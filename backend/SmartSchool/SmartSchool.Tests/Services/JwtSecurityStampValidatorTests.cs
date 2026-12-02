@@ -92,9 +92,15 @@ public class JwtSecurityStampValidatorTests
         _dbContext.Users.Add(user);
         await _dbContext.SaveChangesAsync();
 
+        var verificationTokenService = new VerificationTokenService(
+            _dbContext,
+            _tokenService,
+            TimeProvider.System);
         var authService = new AuthService(
             _dbContext,
             _tokenService,
+            verificationTokenService,
+            new NoOpAuthEmailSender(),
             passwordHasher,
             Options.Create(Settings));
 
@@ -223,5 +229,20 @@ public class JwtSecurityStampValidatorTests
             Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, scheme.Name)),
             SecurityToken = token ?? new JwtSecurityToken()
         };
+    }
+
+    private sealed class NoOpAuthEmailSender : IAuthEmailSender
+    {
+        public Task SendMagicLinkAsync(
+            string email,
+            string token,
+            DateTime expiresAt,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SendPasswordResetAsync(
+            string email,
+            string token,
+            DateTime expiresAt,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 }

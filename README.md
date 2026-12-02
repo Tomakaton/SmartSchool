@@ -95,6 +95,9 @@ In Development the OpenAPI document is served at `/openapi/v1.json` and the Scal
 | POST | `/api/auth/login` | Anonymous | `LoginRequest` | `200` `LoginResponse` | `400` validation, `401` invalid credentials, `403` pending activation |
 | POST | `/api/auth/refresh` | Anonymous | `RefreshTokenRequest` | `200` `RefreshTokenResponse` | `400` validation, `401` invalid/expired/reused token |
 | POST | `/api/auth/logout` | Anonymous | `LogoutRequest` | `204` | `400` validation |
+| POST | `/api/auth/magic-link/consume` | Anonymous | `ConsumeMagicLinkRequest` | `204` | `400` invalid/expired token or validation |
+| POST | `/api/auth/forgot-password` | Anonymous | `ForgotPasswordRequest` | `204` | `400` validation |
+| POST | `/api/auth/reset-password` | Anonymous | `ResetPasswordRequest` | `204` | `400` invalid/expired token or validation |
 | POST | `/api/auth/change-password` | Bearer | `ChangePasswordRequest` | `204` | `400` validation, `401` wrong current password or invalid access token, `422` new password matches current |
 
 Error responses use RFC 7807 `ProblemDetails` across both validation failures and service-level or
@@ -118,6 +121,9 @@ avoid disclosing which accounts exist.
   guarded by PostgreSQL's `xmin` row-version concurrency token.
 - **Logout**: anonymous and idempotent (`204`); revokes all active refresh tokens sharing the
   presented token's `FamilyId` without affecting other login sessions or rotating `SecurityStamp`.
+- **Activation & recovery**: single-use `MAGIC_LINK` (24h) and `PASSWORD_RESET` (1h) tokens are
+  stored as SHA-256 hashes in `VerificationTokens`. Consuming a token sets the password, rotates
+  `SecurityStamp`, and revokes active refresh tokens and other open tokens.
 - **Password change**: re-hashes the password, rotates `SecurityStamp` (immediately invalidating
   issued access tokens), and revokes every non-revoked refresh token for that user.
 - **Emails**: `Users.Email` uses PostgreSQL `citext` with a unique index, and login trims
@@ -157,4 +163,6 @@ dotnet ef database update --project SmartSchool.API
 ## Known limitations / next steps
 
 - No background job removes expired or revoked refresh tokens.
-- No email verification, password reset, or role management API yet.
+- `LoggingAuthEmailSender` logs magic-link and password-reset tokens in Development rather than
+  sending emails; SMTP/outbox delivery is deferred to Phase 6.
+- No role or institution management endpoints yet.

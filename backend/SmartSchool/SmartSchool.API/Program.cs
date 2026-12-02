@@ -50,6 +50,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IVerificationTokenService, VerificationTokenService>();
+builder.Services.AddSingleton<IAuthEmailSender, LoggingAuthEmailSender>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRoleResolutionService, RoleResolutionService>();
 builder.Services.AddScoped<IAuthorizationHandler, InstitutionRoleHandler>();

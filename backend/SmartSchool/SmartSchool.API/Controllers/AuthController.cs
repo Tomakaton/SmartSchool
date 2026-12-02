@@ -8,7 +8,10 @@ using SmartSchool.API.Services;
 
 namespace SmartSchool.API.Controllers;
 
-/// <summary>Authentication endpoints: login, refresh-token rotation, logout, and password changes.</summary>
+/// <summary>
+/// Authentication endpoints: login, refresh-token rotation, logout, activation, recovery, and
+/// password changes.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -66,6 +69,58 @@ public class AuthController(IAuthService authService) : ControllerBase
     }
 
     /// <summary>
+    /// Completes account activation from a magic-link token and sets the account's first password.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("magic-link/consume")]
+    public async Task<ActionResult> ConsumeMagicLink(
+        ConsumeMagicLinkRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.ConsumeMagicLinkAsync(request, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Starts password recovery. Always returns 204 whether the identifier exists.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    public async Task<ActionResult> ForgotPassword(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        await authService.ForgotPasswordAsync(request, cancellationToken);
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Completes password recovery using a single-use password reset token.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    public async Task<ActionResult> ResetPassword(
+        ResetPasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.ResetPasswordAsync(request, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
     /// Changes the authenticated user's password and revokes their active refresh tokens.
     /// </summary>
     [HttpPost("change-password")]
@@ -94,6 +149,7 @@ public class AuthController(IAuthService authService) : ControllerBase
     {
         var (statusCode, title) = errorKind switch
         {
+            ResultErrorKind.BadRequest => (StatusCodes.Status400BadRequest, "Bad request."),
             ResultErrorKind.Unauthorized => (StatusCodes.Status401Unauthorized, "Unauthorized."),
             ResultErrorKind.Forbidden => (StatusCodes.Status403Forbidden, "Forbidden."),
             ResultErrorKind.NotFound => (StatusCodes.Status404NotFound, "Not found."),
