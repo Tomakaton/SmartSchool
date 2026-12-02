@@ -7,6 +7,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 {
     public DbSet<Institution> Institutions => Set<Institution>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserInfo> UserInfos => Set<UserInfo>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RoleAssignment> RoleAssignments => Set<RoleAssignment>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();

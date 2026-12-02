@@ -230,6 +230,50 @@ namespace SmartSchool.API.Migrations
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.UserInfo", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("GovernmentId")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("UserInfos", (string)null);
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.VerificationToken", b =>
                 {
                     b.Property<long>("Id")
@@ -328,6 +372,17 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.UserInfo", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.User", "User")
+                        .WithOne("UserInfo")
+                        .HasForeignKey("SmartSchool.API.Models.UserInfo", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.VerificationToken", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.User", "User")
@@ -349,6 +404,8 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("RoleAssignments");
+
+                    b.Navigation("UserInfo");
 
                     b.Navigation("VerificationTokens");
                 });

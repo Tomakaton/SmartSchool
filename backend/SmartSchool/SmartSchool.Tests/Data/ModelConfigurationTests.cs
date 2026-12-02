@@ -221,4 +221,65 @@ public class ModelConfigurationTests
             Assert.That(stored.RevokedAt, Is.EqualTo(revokedAt));
         });
     }
+
+    [Test]
+    public void UserInfo_ConfiguresOneToOneUniqueForeignKeyAndOptionalProfileFields()
+    {
+        var entityType = _dbContext.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(UserInfo))!;
+        var userForeignKey = entityType
+            .FindForeignKeys(entityType.FindProperty(nameof(UserInfo.UserId))!)
+            .Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(userForeignKey.IsUnique, Is.True);
+            Assert.That(userForeignKey.DeleteBehavior, Is.EqualTo(DeleteBehavior.Cascade));
+            Assert.That(entityType.FindProperty(nameof(UserInfo.FirstName))!.IsNullable, Is.False);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.LastName))!.IsNullable, Is.False);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.GovernmentId))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.DateOfBirth))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.Gender))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.PhoneNumber))!.IsNullable, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task UserInfo_CanBeCreatedWithMinimalFieldsAndUpdatedInPlace()
+    {
+        var user = new User { Email = "student@example.com", PasswordHash = string.Empty };
+        var info = new UserInfo
+        {
+            UserId = user.Id,
+            User = user,
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        _dbContext.AddRange(user, info);
+        await _dbContext.SaveChangesAsync();
+
+        info.FirstName = "Jonathan";
+        info.GovernmentId = "1234567890";
+        info.DateOfBirth = new DateOnly(2012, 4, 21);
+        info.Gender = "MALE";
+        info.PhoneNumber = "+9725123456789";
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.ChangeTracker.Clear();
+        var reloaded = await _dbContext.Users
+            .Include(u => u.UserInfo)
+            .SingleAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reloaded.UserInfo, Is.Not.Null);
+            Assert.That(reloaded.UserInfo!.FirstName, Is.EqualTo("Jonathan"));
+            Assert.That(reloaded.UserInfo.LastName, Is.EqualTo("Doe"));
+            Assert.That(reloaded.UserInfo.GovernmentId, Is.EqualTo("1234567890"));
+            Assert.That(reloaded.UserInfo.DateOfBirth, Is.EqualTo(new DateOnly(2012, 4, 21)));
+            Assert.That(reloaded.UserInfo.Gender, Is.EqualTo("MALE"));
+            Assert.That(reloaded.UserInfo.PhoneNumber, Is.EqualTo("+9725123456789"));
+        });
+    }
 }
