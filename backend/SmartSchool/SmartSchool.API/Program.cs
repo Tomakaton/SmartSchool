@@ -53,6 +53,7 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IVerificationTokenService, VerificationTokenService>();
 builder.Services.AddSingleton<IAuthEmailSender, LoggingAuthEmailSender>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IUserIdentityService, UserIdentityService>();
 builder.Services.AddScoped<IRoleResolutionService, RoleResolutionService>();
 builder.Services.AddScoped<IAuthorizationHandler, InstitutionRoleHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, PlatformAdminHandler>();

@@ -15,8 +15,31 @@ namespace SmartSchool.API.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class AuthController(IAuthService authService) : ControllerBase
+public class AuthController(
+    IAuthService authService,
+    IUserIdentityService userIdentityService) : ControllerBase
 {
+    /// <summary>Returns basic identity information about the currently authenticated user.</summary>
+    [HttpGet("me")]
+    public async Task<ActionResult<CurrentUserResponse>> Me(CancellationToken cancellationToken)
+    {
+        var userIdClaim = User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+
+        if (!Guid.TryParse(userIdClaim, out var userId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await userIdentityService.GetCurrentUserAsync(userId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
     /// <summary>Authenticates a user and returns an access/refresh token pair.</summary>
     [AllowAnonymous]
     [HttpPost("login")]
