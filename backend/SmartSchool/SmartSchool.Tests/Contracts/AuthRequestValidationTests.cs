@@ -130,6 +130,31 @@ public class AuthRequestValidationTests
             nameof(RefreshTokenRequest.RefreshToken));
     }
 
+    [Test]
+    public void LogoutRequest_WithToken_HasNoValidationErrors()
+    {
+        var request = new LogoutRequest("some-refresh-token");
+
+        Assert.That(Validate(request), Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void LogoutRequest_WithEmptyToken_FailsValidation(string refreshToken)
+    {
+        AssertInvalid(
+            new LogoutRequest(refreshToken),
+            nameof(LogoutRequest.RefreshToken));
+    }
+
+    [Test]
+    public void LogoutRequest_WithNullToken_FailsValidation()
+    {
+        AssertInvalid(
+            new LogoutRequest(null!),
+            nameof(LogoutRequest.RefreshToken));
+    }
+
     // For record types MVC reads validation metadata from the constructor parameters, not the
     // generated properties, so Validator.TryValidateObject (which only inspects properties) does
     // not apply here. Emulate MVC by validating each constructor parameter's value against the

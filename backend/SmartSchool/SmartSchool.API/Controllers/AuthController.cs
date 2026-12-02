@@ -8,7 +8,7 @@ using SmartSchool.API.Services;
 
 namespace SmartSchool.API.Controllers;
 
-/// <summary>Authentication endpoints: login, refresh-token rotation, and password changes.</summary>
+/// <summary>Authentication endpoints: login, refresh-token rotation, logout, and password changes.</summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
@@ -48,6 +48,21 @@ public class AuthController(IAuthService authService) : ControllerBase
         }
 
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Revokes the presented refresh token's family, ending all sessions derived from that login.
+    /// Idempotent and anonymous so clients with expired access tokens can still log out cleanly.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("logout")]
+    public async Task<ActionResult> Logout(
+        LogoutRequest request,
+        CancellationToken cancellationToken)
+    {
+        await authService.LogoutAsync(request, cancellationToken);
+
+        return NoContent();
     }
 
     /// <summary>

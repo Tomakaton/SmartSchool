@@ -30,6 +30,14 @@ public interface IAuthService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Revokes the presented refresh token's family, ending all sessions derived from that login.
+    /// Idempotent: unknown or already-revoked tokens complete without error.
+    /// </summary>
+    Task LogoutAsync(
+        LogoutRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Changes the user's password and revokes all of their non-revoked refresh tokens.
     /// </summary>
     /// <returns>

@@ -169,6 +169,27 @@ public class AuthService(
     }
 
     /// <inheritdoc />
+    public async Task LogoutAsync(
+        LogoutRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var tokenHash = tokenService.HashRefreshToken(request.RefreshToken);
+
+        var familyId = await dbContext.RefreshTokens
+            .AsNoTracking()
+            .Where(refreshToken => refreshToken.TokenHash == tokenHash)
+            .Select(refreshToken => (Guid?)refreshToken.FamilyId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (familyId is null)
+        {
+            return;
+        }
+
+        await RevokeFamilyAsync(familyId.Value, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<Result> ChangePasswordAsync(
         Guid userId,
         ChangePasswordRequest request,
@@ -222,23 +243,39 @@ public class AuthService(
 
     private async Task RevokeFamilyAsync(Guid familyId, CancellationToken cancellationToken)
     {
-        var activeFamilyTokens = await dbContext.RefreshTokens
-            .Where(refreshToken => refreshToken.FamilyId == familyId && refreshToken.RevokedAt == null)
-            .ToListAsync(cancellationToken);
-
-        if (activeFamilyTokens.Count == 0)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            return;
+            var activeFamilyTokens = await dbContext.RefreshTokens
+                .Where(refreshToken => refreshToken.FamilyId == familyId && refreshToken.RevokedAt == null)
+                .ToListAsync(cancellationToken);
+
+            if (activeFamilyTokens.Count == 0)
+            {
+                return;
+            }
+
+            var revokedAt = DateTime.UtcNow;
+
+            foreach (var familyToken in activeFamilyTokens)
+            {
+                familyToken.RevokedAt = revokedAt;
+            }
+
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt == 0)
+            {
+                // A concurrent refresh/logout modified one of these tokens; detach and re-query once
+                // so any newly rotated replacement in the same family is also revoked.
+                foreach (var familyToken in activeFamilyTokens)
+                {
+                    dbContext.Entry(familyToken).State = EntityState.Detached;
+                }
+            }
         }
-
-        var revokedAt = DateTime.UtcNow;
-
-        foreach (var familyToken in activeFamilyTokens)
-        {
-            familyToken.RevokedAt = revokedAt;
-        }
-
-        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private IssuedRefreshToken CreateRefreshToken(User user, Guid? familyId = null)

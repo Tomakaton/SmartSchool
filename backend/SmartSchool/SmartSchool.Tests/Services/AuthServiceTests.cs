@@ -528,6 +528,78 @@ public class AuthServiceTests
         });
     }
 
+    [Test]
+    public async Task LogoutAsync_WithActiveToken_RevokesTokenFamilyWithoutAffectingOtherSessions()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var initialStamp = user.SecurityStamp;
+
+        var firstLogin = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+        var secondLogin = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+
+        await _authService.LogoutAsync(new LogoutRequest(firstLogin.Value!.RefreshToken));
+
+        var firstSessionToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(firstLogin.Value.RefreshToken));
+        var secondSessionToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(secondLogin.Value!.RefreshToken));
+        var storedUser = await _dbContext.Users.SingleAsync(stored => stored.Id == user.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstSessionToken.RevokedAt, Is.Not.Null);
+            Assert.That(secondSessionToken.RevokedAt, Is.Null);
+            Assert.That(storedUser.SecurityStamp, Is.EqualTo(initialStamp));
+        });
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithPreviouslyRotatedToken_RevokesActiveTokenInSameFamily()
+    {
+        await AddUserAsync("student@example.com", "Password123!");
+
+        var loginResult = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+        var refreshResult = await _authService.RefreshTokenAsync(
+            new RefreshTokenRequest(loginResult.Value!.RefreshToken));
+
+        // Logging out with the older rotated token still revokes the active child in the family.
+        await _authService.LogoutAsync(new LogoutRequest(loginResult.Value.RefreshToken));
+
+        var latestToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(refreshResult.Value!.RefreshToken));
+
+        Assert.That(latestToken.RevokedAt, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithAlreadyRevokedToken_IsIdempotentAndPreservesRevokedTimestamp()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var revokedAt = DateTime.UtcNow.AddHours(-2);
+        var token = await AddRefreshTokenAsync(
+            user,
+            "already-revoked-token",
+            DateTime.UtcNow.AddDays(1),
+            revokedAt);
+
+        await _authService.LogoutAsync(new LogoutRequest("already-revoked-token"));
+
+        var storedToken = await _dbContext.RefreshTokens.SingleAsync(stored => stored.Id == token.Id);
+        Assert.That(storedToken.RevokedAt, Is.EqualTo(revokedAt));
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithUnknownToken_SucceedsWithoutModifyingExistingTokens()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var activeToken = await AddRefreshTokenAsync(user, "active-token", DateTime.UtcNow.AddDays(1));
+
+        await _authService.LogoutAsync(new LogoutRequest("unknown-token"));
+
+        var storedToken = await _dbContext.RefreshTokens.SingleAsync(stored => stored.Id == activeToken.Id);
+        Assert.That(storedToken.RevokedAt, Is.Null);
+    }
+
     private async Task<Role> AddRoleAsync(long id, string name, bool isActive = true)
     {
         var role = new Role

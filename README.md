@@ -94,6 +94,7 @@ In Development the OpenAPI document is served at `/openapi/v1.json` and the Scal
 | --- | --- | --- | --- | --- | --- |
 | POST | `/api/auth/login` | Anonymous | `LoginRequest` | `200` `LoginResponse` | `400` validation, `401` invalid credentials, `403` pending activation |
 | POST | `/api/auth/refresh` | Anonymous | `RefreshTokenRequest` | `200` `RefreshTokenResponse` | `400` validation, `401` invalid/expired/reused token |
+| POST | `/api/auth/logout` | Anonymous | `LogoutRequest` | `204` | `400` validation |
 | POST | `/api/auth/change-password` | Bearer | `ChangePasswordRequest` | `204` | `400` validation, `401` wrong current password or invalid access token, `422` new password matches current |
 
 Error responses use RFC 7807 `ProblemDetails` across both validation failures and service-level or
@@ -115,6 +116,8 @@ avoid disclosing which accounts exist.
   `FamilyId`, and links the two through `ReplacedByTokenId`. Replaying an already-rotated token
   revokes every active token in that `FamilyId` and returns `401`. Concurrent refresh races are
   guarded by PostgreSQL's `xmin` row-version concurrency token.
+- **Logout**: anonymous and idempotent (`204`); revokes all active refresh tokens sharing the
+  presented token's `FamilyId` without affecting other login sessions or rotating `SecurityStamp`.
 - **Password change**: re-hashes the password, rotates `SecurityStamp` (immediately invalidating
   issued access tokens), and revokes every non-revoked refresh token for that user.
 - **Emails**: `Users.Email` uses PostgreSQL `citext` with a unique index, and login trims
