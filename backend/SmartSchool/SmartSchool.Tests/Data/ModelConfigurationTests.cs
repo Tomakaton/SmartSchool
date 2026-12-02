@@ -55,6 +55,8 @@ public class ModelConfigurationTests
 
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
+    [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
+    [TestCase(typeof(VerificationToken), "CK_VerificationTokens_ExpiresAfterCreated")]
     public void CheckConstraint_IsConfigured(Type entityType, string constraintName)
     {
         // Check constraints are design-time metadata; the runtime model does not keep them.
@@ -142,5 +144,81 @@ public class ModelConfigurationTests
             .FindProperty(nameof(User.Email))!;
 
         Assert.That(emailProperty[RelationalAnnotationNames.ColumnType], Is.EqualTo("citext"));
+    }
+
+    [TestCase(VerificationTokenType.MagicLink, "MAGIC_LINK")]
+    [TestCase(VerificationTokenType.PasswordReset, "PASSWORD_RESET")]
+    public void VerificationTokenType_IsStoredAsScreamingSnakeCaseWireName(
+        VerificationTokenType tokenType,
+        string expected)
+    {
+        var converter = _dbContext.Model
+            .FindEntityType(typeof(VerificationToken))!
+            .FindProperty(nameof(VerificationToken.TokenType))!
+            .GetValueConverter()!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(converter.ConvertToProvider(tokenType), Is.EqualTo(expected));
+            Assert.That(converter.ConvertFromProvider(expected), Is.EqualTo(tokenType));
+        });
+    }
+
+    [Test]
+    public void VerificationToken_ConfiguresXminConcurrencyUniqueHashAndUserTypeIndex()
+    {
+        var entityType = _dbContext.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(VerificationToken))!;
+        var versionProperty = entityType.FindProperty(nameof(VerificationToken.Version))!;
+        var indexes = entityType.GetIndexes().ToList();
+
+        var tokenHashIndex = indexes.SingleOrDefault(index =>
+            index.Properties.Select(p => p.Name).SequenceEqual([nameof(VerificationToken.TokenHash)]));
+        var userTypeIndex = indexes.SingleOrDefault(index =>
+            index.Properties.Select(p => p.Name)
+                .SequenceEqual([nameof(VerificationToken.UserId), nameof(VerificationToken.TokenType)]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(versionProperty.IsConcurrencyToken, Is.True);
+            Assert.That(versionProperty.ValueGenerated, Is.EqualTo(ValueGenerated.OnAddOrUpdate));
+            Assert.That(tokenHashIndex, Is.Not.Null);
+            Assert.That(tokenHashIndex!.IsUnique, Is.True);
+            Assert.That(userTypeIndex, Is.Not.Null);
+        });
+    }
+
+    [Test]
+    public async Task VerificationToken_CanBeMarkedUsedOrRevokedInPlace()
+    {
+        var user = new User { Email = "pending@example.com", PasswordHash = string.Empty };
+        var createdAt = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        var token = new VerificationToken
+        {
+            UserId = user.Id,
+            User = user,
+            TokenHash = "0123456789ABCDEF",
+            TokenType = VerificationTokenType.MagicLink,
+            CreatedAt = createdAt,
+            ExpiresAt = createdAt.AddHours(24)
+        };
+
+        _dbContext.AddRange(user, token);
+        await _dbContext.SaveChangesAsync();
+
+        var usedAt = createdAt.AddMinutes(10);
+        var revokedAt = createdAt.AddMinutes(20);
+        token.UsedAt = usedAt;
+        token.RevokedAt = revokedAt;
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.ChangeTracker.Clear();
+        var stored = await _dbContext.VerificationTokens.SingleAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stored.UsedAt, Is.EqualTo(usedAt));
+            Assert.That(stored.RevokedAt, Is.EqualTo(revokedAt));
+        });
     }
 }

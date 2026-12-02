@@ -22,6 +22,7 @@ public class User
 
     public ICollection<RoleAssignment> RoleAssignments { get; set; } = [];
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
+    public ICollection<VerificationToken> VerificationTokens { get; set; } = [];
 
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 
