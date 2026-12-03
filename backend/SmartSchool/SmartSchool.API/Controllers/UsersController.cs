@@ -33,7 +33,7 @@ public class UsersController(IUserIdentityService userIdentityService) : ApiCont
         if (!result.Succeeded)
         {
             return FailureProblem(result.Error, result.ErrorKind);
-        }
+        }  
 
         return Ok(result.Value);
     }
