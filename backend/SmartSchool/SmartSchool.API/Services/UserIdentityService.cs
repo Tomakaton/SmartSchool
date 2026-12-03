@@ -57,20 +57,12 @@ public sealed class UserIdentityService(
     {
         var targetMemberships = await GetActiveInstitutionMembershipsAsync(targetUserId, cancellationToken);
 
-        if (callerUserId != targetUserId)
+        if (callerUserId != targetUserId
+            && !await HasSharedManagedInstitutionAsync(callerUserId, targetMemberships, cancellationToken))
         {
-            var callerMemberships = await GetActiveInstitutionMembershipsAsync(callerUserId, cancellationToken);
-            var managedInstitutionIds = callerMemberships
-                .Where(m => m.Role is RoleNames.InstitutionManager or RoleNames.InstitutionAdmin)
-                .Select(m => m.InstitutionId)
-                .ToHashSet();
-
-            if (!targetMemberships.Any(m => managedInstitutionIds.Contains(m.InstitutionId)))
-            {
-                return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Failure(
-                    "Insufficient permissions to view this user's roles.",
-                    ResultErrorKind.Forbidden);
-            }
+            return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Failure(
+                "Insufficient permissions to view this user's roles.",
+                ResultErrorKind.Forbidden);
         }
 
         IReadOnlyList<UserInstitutionRoleResponse> roles = targetMemberships
@@ -78,6 +70,60 @@ public sealed class UserIdentityService(
             .ToList();
 
         return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Success(roles);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<UserInfoResponse>> GetUserInfoAsync(
+        Guid callerUserId,
+        Guid targetUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (callerUserId != targetUserId)
+        {
+            var targetMemberships = await GetActiveInstitutionMembershipsAsync(targetUserId, cancellationToken);
+
+            if (!await HasSharedManagedInstitutionAsync(callerUserId, targetMemberships, cancellationToken))
+            {
+                return Result<UserInfoResponse>.Failure(
+                    "User profile was not found.",
+                    ResultErrorKind.NotFound);
+            }
+        }
+
+        var profile = await dbContext.UserInfos
+            .AsNoTracking()
+            .Where(info => info.UserId == targetUserId)
+            .Select(info => new UserInfoResponse(
+                info.FirstName,
+                info.LastName,
+                info.GovernmentId,
+                info.DateOfBirth,
+                info.Gender,
+                info.PhoneNumber))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (profile is null)
+        {
+            return Result<UserInfoResponse>.Failure(
+                "User profile was not found.",
+                ResultErrorKind.NotFound);
+        }
+
+        return Result<UserInfoResponse>.Success(profile);
+    }
+
+    private async Task<bool> HasSharedManagedInstitutionAsync(
+        Guid callerUserId,
+        IReadOnlyList<MyInstitutionMembership> targetMemberships,
+        CancellationToken cancellationToken)
+    {
+        var callerMemberships = await GetActiveInstitutionMembershipsAsync(callerUserId, cancellationToken);
+        var managedInstitutionIds = callerMemberships
+            .Where(m => m.Role is RoleNames.InstitutionManager or RoleNames.InstitutionAdmin)
+            .Select(m => m.InstitutionId)
+            .ToHashSet();
+
+        return targetMemberships.Any(m => managedInstitutionIds.Contains(m.InstitutionId));
     }
 
     private async Task<IReadOnlyList<MyInstitutionMembership>> GetActiveInstitutionMembershipsAsync(

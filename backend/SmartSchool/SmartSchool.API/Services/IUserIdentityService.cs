@@ -34,4 +34,15 @@ public interface IUserIdentityService
         Guid callerUserId,
         Guid targetUserId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns personal profile details for <paramref name="targetUserId"/> when the caller is
+    /// the target user or holds <c>INSTITUTION_MANAGER</c>/<c>INSTITUTION_ADMIN</c> in an active
+    /// institution the target user belongs to; returns <c>NotFound</c> otherwise so user IDs
+    /// cannot be probed.
+    /// </summary>
+    Task<Result<UserInfoResponse>> GetUserInfoAsync(
+        Guid callerUserId,
+        Guid targetUserId,
+        CancellationToken cancellationToken = default);
 }

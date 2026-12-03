@@ -37,4 +37,32 @@ public class UsersController(IUserIdentityService userIdentityService) : ApiCont
 
         return Ok(result.Value);
     }
+
+    /// <summary>
+    /// Returns personal profile details for the specified user. Allowed for the user themself or
+    /// an <c>INSTITUTION_MANAGER</c>/<c>INSTITUTION_ADMIN</c> in a shared active institution;
+    /// returns 404 otherwise.
+    /// </summary>
+    [HttpGet("{userId:guid}/info")]
+    public async Task<ActionResult<UserInfoResponse>> GetUserInfo(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await userIdentityService.GetUserInfoAsync(
+            callerUserId,
+            userId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
 }
