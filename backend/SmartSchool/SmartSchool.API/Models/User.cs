@@ -20,8 +20,10 @@ public class User
 
     public DateTime DateCreated { get; set; }
 
+    public UserInfo? UserInfo { get; set; }
     public ICollection<RoleAssignment> RoleAssignments { get; set; } = [];
     public ICollection<RefreshToken> RefreshTokens { get; set; } = [];
+    public ICollection<VerificationToken> VerificationTokens { get; set; } = [];
 
     public static string NewSecurityStamp() => Guid.NewGuid().ToString("N");
 

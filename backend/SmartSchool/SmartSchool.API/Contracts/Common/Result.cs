@@ -4,6 +4,7 @@ namespace SmartSchool.API.Contracts.Common;
 public enum ResultErrorKind
 {
     None = 0,
+    BadRequest,
     Validation,
     Unauthorized,
     Forbidden,

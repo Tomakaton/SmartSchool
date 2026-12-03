@@ -130,6 +130,100 @@ public class AuthRequestValidationTests
             nameof(RefreshTokenRequest.RefreshToken));
     }
 
+    [Test]
+    public void LogoutRequest_WithToken_HasNoValidationErrors()
+    {
+        var request = new LogoutRequest("some-refresh-token");
+
+        Assert.That(Validate(request), Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void LogoutRequest_WithEmptyToken_FailsValidation(string refreshToken)
+    {
+        AssertInvalid(
+            new LogoutRequest(refreshToken),
+            nameof(LogoutRequest.RefreshToken));
+    }
+
+    [Test]
+    public void LogoutRequest_WithNullToken_FailsValidation()
+    {
+        AssertInvalid(
+            new LogoutRequest(null!),
+            nameof(LogoutRequest.RefreshToken));
+    }
+
+    [Test]
+    public void ConsumeMagicLinkRequest_WithValidInput_HasNoValidationErrors()
+    {
+        var request = new ConsumeMagicLinkRequest("magic-token", "123456789012");
+
+        Assert.That(Validate(request), Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void ConsumeMagicLinkRequest_WithEmptyToken_FailsValidation(string token)
+    {
+        AssertInvalid(
+            new ConsumeMagicLinkRequest(token, "StrongPassphrase12"),
+            nameof(ConsumeMagicLinkRequest.Token));
+    }
+
+    [TestCase("")]
+    [TestCase("12345678901")]
+    public void ConsumeMagicLinkRequest_WithTooShortPassword_FailsValidation(string password)
+    {
+        AssertInvalid(
+            new ConsumeMagicLinkRequest("magic-token", password),
+            nameof(ConsumeMagicLinkRequest.NewPassword));
+    }
+
+    [Test]
+    public void ForgotPasswordRequest_WithValidEmail_HasNoValidationErrors()
+    {
+        var request = new ForgotPasswordRequest("student@example.com");
+
+        Assert.That(Validate(request), Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("not-an-email")]
+    public void ForgotPasswordRequest_WithInvalidIdentifier_FailsValidation(string identifier)
+    {
+        AssertInvalid(
+            new ForgotPasswordRequest(identifier),
+            nameof(ForgotPasswordRequest.Identifier));
+    }
+
+    [Test]
+    public void ResetPasswordRequest_WithValidInput_HasNoValidationErrors()
+    {
+        var request = new ResetPasswordRequest("reset-token", "123456789012");
+
+        Assert.That(Validate(request), Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void ResetPasswordRequest_WithEmptyToken_FailsValidation(string token)
+    {
+        AssertInvalid(
+            new ResetPasswordRequest(token, "StrongPassphrase12"),
+            nameof(ResetPasswordRequest.Token));
+    }
+
+    [TestCase("")]
+    [TestCase("12345678901")]
+    public void ResetPasswordRequest_WithTooShortPassword_FailsValidation(string password)
+    {
+        AssertInvalid(
+            new ResetPasswordRequest("reset-token", password),
+            nameof(ResetPasswordRequest.NewPassword));
+    }
+
     // For record types MVC reads validation metadata from the constructor parameters, not the
     // generated properties, so Validator.TryValidateObject (which only inspects properties) does
     // not apply here. Emulate MVC by validating each constructor parameter's value against the

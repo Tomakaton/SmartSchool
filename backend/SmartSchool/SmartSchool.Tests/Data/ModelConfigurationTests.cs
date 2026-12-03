@@ -55,6 +55,8 @@ public class ModelConfigurationTests
 
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
+    [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
+    [TestCase(typeof(VerificationToken), "CK_VerificationTokens_ExpiresAfterCreated")]
     public void CheckConstraint_IsConfigured(Type entityType, string constraintName)
     {
         // Check constraints are design-time metadata; the runtime model does not keep them.
@@ -142,5 +144,142 @@ public class ModelConfigurationTests
             .FindProperty(nameof(User.Email))!;
 
         Assert.That(emailProperty[RelationalAnnotationNames.ColumnType], Is.EqualTo("citext"));
+    }
+
+    [TestCase(VerificationTokenType.MagicLink, "MAGIC_LINK")]
+    [TestCase(VerificationTokenType.PasswordReset, "PASSWORD_RESET")]
+    public void VerificationTokenType_IsStoredAsScreamingSnakeCaseWireName(
+        VerificationTokenType tokenType,
+        string expected)
+    {
+        var converter = _dbContext.Model
+            .FindEntityType(typeof(VerificationToken))!
+            .FindProperty(nameof(VerificationToken.TokenType))!
+            .GetValueConverter()!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(converter.ConvertToProvider(tokenType), Is.EqualTo(expected));
+            Assert.That(converter.ConvertFromProvider(expected), Is.EqualTo(tokenType));
+        });
+    }
+
+    [Test]
+    public void VerificationToken_ConfiguresXminConcurrencyUniqueHashAndUserTypeIndex()
+    {
+        var entityType = _dbContext.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(VerificationToken))!;
+        var versionProperty = entityType.FindProperty(nameof(VerificationToken.Version))!;
+        var indexes = entityType.GetIndexes().ToList();
+
+        var tokenHashIndex = indexes.SingleOrDefault(index =>
+            index.Properties.Select(p => p.Name).SequenceEqual([nameof(VerificationToken.TokenHash)]));
+        var userTypeIndex = indexes.SingleOrDefault(index =>
+            index.Properties.Select(p => p.Name)
+                .SequenceEqual([nameof(VerificationToken.UserId), nameof(VerificationToken.TokenType)]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(versionProperty.IsConcurrencyToken, Is.True);
+            Assert.That(versionProperty.ValueGenerated, Is.EqualTo(ValueGenerated.OnAddOrUpdate));
+            Assert.That(tokenHashIndex, Is.Not.Null);
+            Assert.That(tokenHashIndex!.IsUnique, Is.True);
+            Assert.That(userTypeIndex, Is.Not.Null);
+        });
+    }
+
+    [Test]
+    public async Task VerificationToken_CanBeMarkedUsedOrRevokedInPlace()
+    {
+        var user = new User { Email = "pending@example.com", PasswordHash = string.Empty };
+        var createdAt = new DateTime(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
+        var token = new VerificationToken
+        {
+            UserId = user.Id,
+            User = user,
+            TokenHash = "0123456789ABCDEF",
+            TokenType = VerificationTokenType.MagicLink,
+            CreatedAt = createdAt,
+            ExpiresAt = createdAt.AddHours(24)
+        };
+
+        _dbContext.AddRange(user, token);
+        await _dbContext.SaveChangesAsync();
+
+        var usedAt = createdAt.AddMinutes(10);
+        var revokedAt = createdAt.AddMinutes(20);
+        token.UsedAt = usedAt;
+        token.RevokedAt = revokedAt;
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.ChangeTracker.Clear();
+        var stored = await _dbContext.VerificationTokens.SingleAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stored.UsedAt, Is.EqualTo(usedAt));
+            Assert.That(stored.RevokedAt, Is.EqualTo(revokedAt));
+        });
+    }
+
+    [Test]
+    public void UserInfo_ConfiguresOneToOneUniqueForeignKeyAndOptionalProfileFields()
+    {
+        var entityType = _dbContext.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(UserInfo))!;
+        var userForeignKey = entityType
+            .FindForeignKeys(entityType.FindProperty(nameof(UserInfo.UserId))!)
+            .Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(userForeignKey.IsUnique, Is.True);
+            Assert.That(userForeignKey.DeleteBehavior, Is.EqualTo(DeleteBehavior.Cascade));
+            Assert.That(entityType.FindProperty(nameof(UserInfo.FirstName))!.IsNullable, Is.False);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.LastName))!.IsNullable, Is.False);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.GovernmentId))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.DateOfBirth))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.Gender))!.IsNullable, Is.True);
+            Assert.That(entityType.FindProperty(nameof(UserInfo.PhoneNumber))!.IsNullable, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task UserInfo_CanBeCreatedWithMinimalFieldsAndUpdatedInPlace()
+    {
+        var user = new User { Email = "student@example.com", PasswordHash = string.Empty };
+        var info = new UserInfo
+        {
+            UserId = user.Id,
+            User = user,
+            FirstName = "John",
+            LastName = "Doe"
+        };
+
+        _dbContext.AddRange(user, info);
+        await _dbContext.SaveChangesAsync();
+
+        info.FirstName = "Jonathan";
+        info.GovernmentId = "1234567890";
+        info.DateOfBirth = new DateOnly(2012, 4, 21);
+        info.Gender = "MALE";
+        info.PhoneNumber = "+9725123456789";
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.ChangeTracker.Clear();
+        var reloaded = await _dbContext.Users
+            .Include(u => u.UserInfo)
+            .SingleAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reloaded.UserInfo, Is.Not.Null);
+            Assert.That(reloaded.UserInfo!.FirstName, Is.EqualTo("Jonathan"));
+            Assert.That(reloaded.UserInfo.LastName, Is.EqualTo("Doe"));
+            Assert.That(reloaded.UserInfo.GovernmentId, Is.EqualTo("1234567890"));
+            Assert.That(reloaded.UserInfo.DateOfBirth, Is.EqualTo(new DateOnly(2012, 4, 21)));
+            Assert.That(reloaded.UserInfo.Gender, Is.EqualTo("MALE"));
+            Assert.That(reloaded.UserInfo.PhoneNumber, Is.EqualTo("+9725123456789"));
+        });
     }
 }

@@ -27,6 +27,8 @@ public class AuthServiceTests
     private ApplicationDbContext _dbContext = null!;
     private IPasswordHasher<User> _passwordHasher = null!;
     private ITokenService _tokenService = null!;
+    private VerificationTokenService _verificationTokenService = null!;
+    private RecordingAuthEmailSender _emailSender = null!;
     private AuthService _authService = null!;
 
     [SetUp]
@@ -39,9 +41,16 @@ public class AuthServiceTests
 
         _passwordHasher = new PasswordHasher<User>();
         _tokenService = new TokenService(Options.Create(Settings));
+        _verificationTokenService = new VerificationTokenService(
+            _dbContext,
+            _tokenService,
+            TimeProvider.System);
+        _emailSender = new RecordingAuthEmailSender();
         _authService = new AuthService(
             _dbContext,
             _tokenService,
+            _verificationTokenService,
+            _emailSender,
             _passwordHasher,
             Options.Create(Settings));
     }
@@ -154,6 +163,8 @@ public class AuthServiceTests
         var rehashingService = new AuthService(
             _dbContext,
             _tokenService,
+            _verificationTokenService,
+            _emailSender,
             new AlwaysRehashPasswordHasher(),
             Options.Create(Settings));
 
@@ -272,6 +283,8 @@ public class AuthServiceTests
         var service = new AuthService(
             conflictContext,
             _tokenService,
+            new VerificationTokenService(conflictContext, _tokenService, TimeProvider.System),
+            _emailSender,
             _passwordHasher,
             Options.Create(Settings));
 
@@ -528,6 +541,423 @@ public class AuthServiceTests
         });
     }
 
+    [Test]
+    public async Task LogoutAsync_WithActiveToken_RevokesTokenFamilyWithoutAffectingOtherSessions()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var initialStamp = user.SecurityStamp;
+
+        var firstLogin = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+        var secondLogin = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+
+        await _authService.LogoutAsync(new LogoutRequest(firstLogin.Value!.RefreshToken));
+
+        var firstSessionToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(firstLogin.Value.RefreshToken));
+        var secondSessionToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(secondLogin.Value!.RefreshToken));
+        var storedUser = await _dbContext.Users.SingleAsync(stored => stored.Id == user.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstSessionToken.RevokedAt, Is.Not.Null);
+            Assert.That(secondSessionToken.RevokedAt, Is.Null);
+            Assert.That(storedUser.SecurityStamp, Is.EqualTo(initialStamp));
+        });
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithPreviouslyRotatedToken_RevokesActiveTokenInSameFamily()
+    {
+        await AddUserAsync("student@example.com", "Password123!");
+
+        var loginResult = await _authService.LoginAsync(new LoginRequest("student@example.com", "Password123!"));
+        var refreshResult = await _authService.RefreshTokenAsync(
+            new RefreshTokenRequest(loginResult.Value!.RefreshToken));
+
+        // Logging out with the older rotated token still revokes the active child in the family.
+        await _authService.LogoutAsync(new LogoutRequest(loginResult.Value.RefreshToken));
+
+        var latestToken = await _dbContext.RefreshTokens.SingleAsync(
+            token => token.TokenHash == _tokenService.HashRefreshToken(refreshResult.Value!.RefreshToken));
+
+        Assert.That(latestToken.RevokedAt, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithAlreadyRevokedToken_IsIdempotentAndPreservesRevokedTimestamp()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var revokedAt = DateTime.UtcNow.AddHours(-2);
+        var token = await AddRefreshTokenAsync(
+            user,
+            "already-revoked-token",
+            DateTime.UtcNow.AddDays(1),
+            revokedAt);
+
+        await _authService.LogoutAsync(new LogoutRequest("already-revoked-token"));
+
+        var storedToken = await _dbContext.RefreshTokens.SingleAsync(stored => stored.Id == token.Id);
+        Assert.That(storedToken.RevokedAt, Is.EqualTo(revokedAt));
+    }
+
+    [Test]
+    public async Task LogoutAsync_WithUnknownToken_SucceedsWithoutModifyingExistingTokens()
+    {
+        var user = await AddUserAsync("student@example.com", "Password123!");
+        var activeToken = await AddRefreshTokenAsync(user, "active-token", DateTime.UtcNow.AddDays(1));
+
+        await _authService.LogoutAsync(new LogoutRequest("unknown-token"));
+
+        var storedToken = await _dbContext.RefreshTokens.SingleAsync(stored => stored.Id == activeToken.Id);
+        Assert.That(storedToken.RevokedAt, Is.Null);
+    }
+
+    [Test]
+    public async Task ConsumeMagicLinkAsync_WithValidToken_ActivatesUserSetsPasswordAndRevokesOtherTokens()
+    {
+        var user = await AddPendingUserAsync("invited@example.com");
+        var initialStamp = user.SecurityStamp;
+
+        var otherMagicToken = await AddVerificationTokenAsync(
+            user,
+            "old-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(12),
+            revokedAt: DateTime.UtcNow.AddMinutes(-5));
+        var activeResetToken = await _verificationTokenService.IssueAsync(
+            user.Id,
+            VerificationTokenType.PasswordReset);
+        var activeRefreshToken = await AddRefreshTokenAsync(
+            user,
+            "stray-refresh",
+            DateTime.UtcNow.AddDays(1));
+        var validMagicToken = await _verificationTokenService.IssueAsync(
+            user.Id,
+            VerificationTokenType.MagicLink);
+
+        var result = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest(validMagicToken.RawToken, "StrongPassphrase12!"));
+
+        var storedUser = await _dbContext.Users.SingleAsync(u => u.Id == user.Id);
+        var consumedEntity = await _dbContext.VerificationTokens.SingleAsync(
+            t => t.TokenHash == _tokenService.HashRefreshToken(validMagicToken.RawToken));
+        var resetEntity = await _dbContext.VerificationTokens.SingleAsync(
+            t => t.TokenHash == _tokenService.HashRefreshToken(activeResetToken.RawToken));
+        var storedOldMagic = await _dbContext.VerificationTokens.SingleAsync(t => t.Id == otherMagicToken.Id);
+        var storedRefresh = await _dbContext.RefreshTokens.SingleAsync(t => t.Id == activeRefreshToken.Id);
+        var loginResult = await _authService.LoginAsync(
+            new LoginRequest("invited@example.com", "StrongPassphrase12!"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(storedUser.IsActivated, Is.True);
+            Assert.That(storedUser.SecurityStamp, Is.Not.EqualTo(initialStamp));
+            Assert.That(consumedEntity.UsedAt, Is.Not.Null);
+            Assert.That(resetEntity.RevokedAt, Is.Not.Null);
+            Assert.That(storedOldMagic.RevokedAt, Is.Not.Null);
+            Assert.That(storedRefresh.RevokedAt, Is.Not.Null);
+            Assert.That(loginResult.Succeeded, Is.True, loginResult.Error);
+        });
+    }
+
+    [Test]
+    public async Task ConsumeMagicLinkAsync_WithUnknownExpiredUsedRevokedWrongTypeOrActiveUser_ReturnsBadRequest()
+    {
+        var pending = await AddPendingUserAsync("pending@example.com");
+        var active = await AddUserAsync("active@example.com", "ExistingPass123!");
+
+        await AddVerificationTokenAsync(
+            pending,
+            "expired-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddMinutes(-1));
+        await AddVerificationTokenAsync(
+            pending,
+            "used-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(1),
+            usedAt: DateTime.UtcNow.AddMinutes(-5));
+        await AddVerificationTokenAsync(
+            pending,
+            "revoked-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(1),
+            revokedAt: DateTime.UtcNow.AddMinutes(-5));
+        await AddVerificationTokenAsync(
+            pending,
+            "wrong-type-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddHours(1));
+        await AddVerificationTokenAsync(
+            active,
+            "already-active-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(1));
+
+        var unknownResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("unknown", "StrongPassphrase12!"));
+        var expiredResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("expired-magic", "StrongPassphrase12!"));
+        var usedResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("used-magic", "StrongPassphrase12!"));
+        var revokedResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("revoked-magic", "StrongPassphrase12!"));
+        var wrongTypeResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("wrong-type-reset", "StrongPassphrase12!"));
+        var activeUserResult = await _authService.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest("already-active-magic", "StrongPassphrase12!"));
+
+        var reloadedPending = await _dbContext.Users.SingleAsync(u => u.Id == pending.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unknownResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(expiredResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(usedResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(revokedResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(wrongTypeResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(activeUserResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(reloadedPending.IsActivated, Is.False);
+        });
+    }
+
+    [Test]
+    public async Task ConsumeMagicLinkAsync_WhenConcurrentModificationOccurs_ReturnsBadRequest()
+    {
+        var dbName = $"magic-concurrency-tests-{Guid.NewGuid()}";
+        await using var conflictContext = new ConcurrencyConflictDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(dbName)
+                .Options);
+
+        var user = new User
+        {
+            Email = "pending@example.com",
+            PasswordHash = string.Empty,
+            IsActivated = false,
+            DateCreated = DateTime.UtcNow
+        };
+        const string rawToken = "concurrent-magic-token";
+        conflictContext.Users.Add(user);
+        conflictContext.VerificationTokens.Add(new VerificationToken
+        {
+            UserId = user.Id,
+            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenType = VerificationTokenType.MagicLink,
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddHours(24)
+        });
+        await conflictContext.SaveChangesAsync();
+
+        conflictContext.ThrowConcurrencyOnNextSave = true;
+
+        var service = new AuthService(
+            conflictContext,
+            _tokenService,
+            new VerificationTokenService(conflictContext, _tokenService, TimeProvider.System),
+            _emailSender,
+            _passwordHasher,
+            Options.Create(Settings));
+
+        var result = await service.ConsumeMagicLinkAsync(
+            new ConsumeMagicLinkRequest(rawToken, "StrongPassphrase12!"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+        });
+    }
+
+    [Test]
+    public async Task ForgotPasswordAsync_WithActiveUser_IssuesResetTokenAndSendsEmail()
+    {
+        var user = await AddUserAsync("Student@Example.com", "ExistingPass123!");
+
+        await _authService.ForgotPasswordAsync(new ForgotPasswordRequest("  student@example.com  "));
+
+        var storedToken = await _dbContext.VerificationTokens.SingleAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(_emailSender.SentPasswordResets, Has.Count.EqualTo(1));
+            Assert.That(_emailSender.SentPasswordResets[0].Email, Is.EqualTo(user.Email));
+            Assert.That(storedToken.UserId, Is.EqualTo(user.Id));
+            Assert.That(storedToken.TokenType, Is.EqualTo(VerificationTokenType.PasswordReset));
+            Assert.That(storedToken.TokenHash,
+                Is.EqualTo(_tokenService.HashRefreshToken(_emailSender.SentPasswordResets[0].Token)));
+        });
+    }
+
+    [Test]
+    public async Task ForgotPasswordAsync_WithUnknownOrUnactivatedUser_DoesNothing()
+    {
+        await AddPendingUserAsync("pending@example.com");
+
+        await _authService.ForgotPasswordAsync(new ForgotPasswordRequest("missing@example.com"));
+        await _authService.ForgotPasswordAsync(new ForgotPasswordRequest("pending@example.com"));
+
+        var tokenCount = await _dbContext.VerificationTokens.CountAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tokenCount, Is.Zero);
+            Assert.That(_emailSender.SentPasswordResets, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task ResetPasswordAsync_WithValidToken_UpdatesPasswordRotatesStampAndRevokesSessionsAndOtherResets()
+    {
+        var user = await AddUserAsync("student@example.com", "OldPassword123!");
+        var initialStamp = user.SecurityStamp;
+
+        var activeRefreshToken = await AddRefreshTokenAsync(user, "active-session", DateTime.UtcNow.AddDays(1));
+        var magicLinkToken = await AddVerificationTokenAsync(
+            user,
+            "stray-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(12));
+        var otherOpenReset = await AddVerificationTokenAsync(
+            user,
+            "older-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddMinutes(30));
+        var validReset = await AddVerificationTokenAsync(
+            user,
+            "valid-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddHours(1));
+
+        var result = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("valid-reset", "NewStrongPass12!"));
+
+        var storedUser = await _dbContext.Users.SingleAsync(u => u.Id == user.Id);
+        var storedValidReset = await _dbContext.VerificationTokens.SingleAsync(t => t.Id == validReset.Id);
+        var storedOtherReset = await _dbContext.VerificationTokens.SingleAsync(t => t.Id == otherOpenReset.Id);
+        var storedMagic = await _dbContext.VerificationTokens.SingleAsync(t => t.Id == magicLinkToken.Id);
+        var storedRefresh = await _dbContext.RefreshTokens.SingleAsync(t => t.Id == activeRefreshToken.Id);
+        var loginWithNewPassword = await _authService.LoginAsync(
+            new LoginRequest("student@example.com", "NewStrongPass12!"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(storedUser.SecurityStamp, Is.Not.EqualTo(initialStamp));
+            Assert.That(storedValidReset.UsedAt, Is.Not.Null);
+            Assert.That(storedOtherReset.RevokedAt, Is.Not.Null);
+            Assert.That(storedMagic.RevokedAt, Is.Null);
+            Assert.That(storedRefresh.RevokedAt, Is.Not.Null);
+            Assert.That(loginWithNewPassword.Succeeded, Is.True, loginWithNewPassword.Error);
+        });
+    }
+
+    [Test]
+    public async Task ResetPasswordAsync_WithUnknownExpiredUsedRevokedWrongTypeOrDeactivatedUser_ReturnsBadRequest()
+    {
+        var active = await AddUserAsync("active@example.com", "ExistingPass123!");
+        var inactive = await AddPendingUserAsync("inactive@example.com");
+
+        await AddVerificationTokenAsync(
+            active,
+            "expired-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddMinutes(-1));
+        await AddVerificationTokenAsync(
+            active,
+            "used-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddHours(1),
+            usedAt: DateTime.UtcNow.AddMinutes(-5));
+        await AddVerificationTokenAsync(
+            active,
+            "revoked-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddHours(1),
+            revokedAt: DateTime.UtcNow.AddMinutes(-5));
+        await AddVerificationTokenAsync(
+            active,
+            "wrong-type-magic",
+            VerificationTokenType.MagicLink,
+            DateTime.UtcNow.AddHours(1));
+        await AddVerificationTokenAsync(
+            inactive,
+            "inactive-user-reset",
+            VerificationTokenType.PasswordReset,
+            DateTime.UtcNow.AddHours(1));
+
+        var unknownResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("unknown", "NewStrongPass12!"));
+        var expiredResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("expired-reset", "NewStrongPass12!"));
+        var usedResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("used-reset", "NewStrongPass12!"));
+        var revokedResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("revoked-reset", "NewStrongPass12!"));
+        var wrongTypeResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("wrong-type-magic", "NewStrongPass12!"));
+        var inactiveUserResult = await _authService.ResetPasswordAsync(
+            new ResetPasswordRequest("inactive-user-reset", "NewStrongPass12!"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(unknownResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(expiredResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(usedResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(revokedResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(wrongTypeResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+            Assert.That(inactiveUserResult.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+        });
+    }
+
+    [Test]
+    public async Task ResetPasswordAsync_WhenConcurrentModificationOccurs_ReturnsBadRequest()
+    {
+        var dbName = $"reset-concurrency-tests-{Guid.NewGuid()}";
+        await using var conflictContext = new ConcurrencyConflictDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseInMemoryDatabase(dbName)
+                .Options);
+
+        var user = new User
+        {
+            Email = "student@example.com",
+            PasswordHash = _passwordHasher.HashPassword(null!, "ExistingPass123!"),
+            IsActivated = true,
+            DateCreated = DateTime.UtcNow
+        };
+        const string rawToken = "concurrent-reset-token";
+        conflictContext.Users.Add(user);
+        conflictContext.VerificationTokens.Add(new VerificationToken
+        {
+            UserId = user.Id,
+            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenType = VerificationTokenType.PasswordReset,
+            CreatedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddHours(1)
+        });
+        await conflictContext.SaveChangesAsync();
+
+        conflictContext.ThrowConcurrencyOnNextSave = true;
+
+        var service = new AuthService(
+            conflictContext,
+            _tokenService,
+            new VerificationTokenService(conflictContext, _tokenService, TimeProvider.System),
+            _emailSender,
+            _passwordHasher,
+            Options.Create(Settings));
+
+        var result = await service.ResetPasswordAsync(
+            new ResetPasswordRequest(rawToken, "NewStrongPass12!"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.ErrorKind, Is.EqualTo(ResultErrorKind.BadRequest));
+        });
+    }
+
     private async Task<Role> AddRoleAsync(long id, string name, bool isActive = true)
     {
         var role = new Role
@@ -570,6 +1000,44 @@ public class AuthServiceTests
         await _dbContext.SaveChangesAsync();
 
         return user;
+    }
+
+    private async Task<User> AddPendingUserAsync(string email)
+    {
+        var user = new User
+        {
+            Email = email,
+            PasswordHash = string.Empty,
+            IsActivated = false,
+            DateCreated = DateTime.UtcNow
+        };
+        _dbContext.Users.Add(user);
+        await _dbContext.SaveChangesAsync();
+        return user;
+    }
+
+    private async Task<VerificationToken> AddVerificationTokenAsync(
+        User user,
+        string rawToken,
+        VerificationTokenType tokenType,
+        DateTime expiresAt,
+        DateTime? usedAt = null,
+        DateTime? revokedAt = null)
+    {
+        var createdAt = expiresAt.AddHours(-1);
+        var entity = new VerificationToken
+        {
+            UserId = user.Id,
+            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenType = tokenType,
+            CreatedAt = createdAt < DateTime.UtcNow ? createdAt : DateTime.UtcNow.AddMinutes(-1),
+            ExpiresAt = expiresAt,
+            UsedAt = usedAt,
+            RevokedAt = revokedAt
+        };
+        _dbContext.VerificationTokens.Add(entity);
+        await _dbContext.SaveChangesAsync();
+        return entity;
     }
 
     private async Task<RefreshToken> AddRefreshTokenAsync(
@@ -631,6 +1099,32 @@ public class AuthServiceTests
             }
 
             return base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private sealed class RecordingAuthEmailSender : IAuthEmailSender
+    {
+        public List<(string Email, string Token, DateTime ExpiresAt)> SentMagicLinks { get; } = [];
+        public List<(string Email, string Token, DateTime ExpiresAt)> SentPasswordResets { get; } = [];
+
+        public Task SendMagicLinkAsync(
+            string email,
+            string token,
+            DateTime expiresAt,
+            CancellationToken cancellationToken = default)
+        {
+            SentMagicLinks.Add((email, token, expiresAt));
+            return Task.CompletedTask;
+        }
+
+        public Task SendPasswordResetAsync(
+            string email,
+            string token,
+            DateTime expiresAt,
+            CancellationToken cancellationToken = default)
+        {
+            SentPasswordResets.Add((email, token, expiresAt));
+            return Task.CompletedTask;
         }
     }
 }
