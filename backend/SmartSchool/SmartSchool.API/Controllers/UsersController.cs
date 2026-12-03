@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartSchool.API.Contracts.Common;
@@ -9,10 +7,9 @@ using SmartSchool.API.Services;
 namespace SmartSchool.API.Controllers;
 
 /// <summary>User membership and personal profile lookups shared across role surfaces.</summary>
-[ApiController]
 [Route("api/[controller]")]
 [Authorize]
-public class UsersController(IUserIdentityService userIdentityService) : ControllerBase
+public class UsersController(IUserIdentityService userIdentityService) : ApiControllerBase
 {
     /// <summary>
     /// Returns all active institution roles for the specified user. Allowed for the user themself
@@ -23,9 +20,7 @@ public class UsersController(IUserIdentityService userIdentityService) : Control
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var userIdClaim = User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        if (!Guid.TryParse(userIdClaim, out var callerUserId))
+        if (!TryGetCurrentUserId(out var callerUserId))
         {
             return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
         }
@@ -41,18 +36,5 @@ public class UsersController(IUserIdentityService userIdentityService) : Control
         }
 
         return Ok(result.Value);
-    }
-
-    private ObjectResult FailureProblem(string? detail, ResultErrorKind errorKind)
-    {
-        var (statusCode, title) = errorKind switch
-        {
-            ResultErrorKind.Unauthorized => (StatusCodes.Status401Unauthorized, "Unauthorized."),
-            ResultErrorKind.Forbidden => (StatusCodes.Status403Forbidden, "Forbidden."),
-            ResultErrorKind.NotFound => (StatusCodes.Status404NotFound, "Not found."),
-            _ => (StatusCodes.Status422UnprocessableEntity, "Unprocessable entity.")
-        };
-
-        return Problem(detail: detail, statusCode: statusCode, title: title);
     }
 }

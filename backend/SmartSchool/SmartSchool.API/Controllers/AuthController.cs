@@ -1,5 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartSchool.API.Contracts.Auth;
@@ -12,20 +10,17 @@ namespace SmartSchool.API.Controllers;
 /// Authentication endpoints: login, refresh-token rotation, logout, activation, recovery, and
 /// password changes.
 /// </summary>
-[ApiController]
 [Route("api/[controller]")]
 [Authorize]
 public class AuthController(
     IAuthService authService,
-    IUserIdentityService userIdentityService) : ControllerBase
+    IUserIdentityService userIdentityService) : ApiControllerBase
 {
     /// <summary>Returns basic identity information about the currently authenticated user.</summary>
     [HttpGet("me")]
     public async Task<ActionResult<CurrentUserResponse>> Me(CancellationToken cancellationToken)
     {
-        var userIdClaim = User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        if (!Guid.TryParse(userIdClaim, out var userId))
+        if (!TryGetCurrentUserId(out var userId))
         {
             return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
         }
@@ -151,9 +146,7 @@ public class AuthController(
         ChangePasswordRequest request,
         CancellationToken cancellationToken)
     {
-        var userIdClaim = User.FindFirstValue(JwtRegisteredClaimNames.Sub);
-
-        if (!Guid.TryParse(userIdClaim, out var userId))
+        if (!TryGetCurrentUserId(out var userId))
         {
             return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
         }
@@ -166,20 +159,5 @@ public class AuthController(
         }
 
         return NoContent();
-    }
-
-    private ObjectResult FailureProblem(string? detail, ResultErrorKind errorKind)
-    {
-        var (statusCode, title) = errorKind switch
-        {
-            ResultErrorKind.BadRequest => (StatusCodes.Status400BadRequest, "Bad request."),
-            ResultErrorKind.Unauthorized => (StatusCodes.Status401Unauthorized, "Unauthorized."),
-            ResultErrorKind.Forbidden => (StatusCodes.Status403Forbidden, "Forbidden."),
-            ResultErrorKind.NotFound => (StatusCodes.Status404NotFound, "Not found."),
-            ResultErrorKind.Conflict => (StatusCodes.Status409Conflict, "Conflict."),
-            _ => (StatusCodes.Status422UnprocessableEntity, "Unprocessable entity.")
-        };
-
-        return Problem(detail: detail, statusCode: statusCode, title: title);
     }
 }
