@@ -261,6 +261,118 @@ public class UserIdentityServiceTests
         });
     }
 
+    [Test]
+    public async Task GetUserInstitutionRolesAsync_WhenCallerIsSelf_ReturnsActiveRolesAcrossActiveInstitutions()
+    {
+        var today = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime);
+        var schoolA = await AddInstitutionAsync("Alpha Academy", InstitutionStatus.Active);
+        var schoolB = await AddInstitutionAsync("North Academy", InstitutionStatus.Active);
+        var suspended = await AddInstitutionAsync("Suspended High", InstitutionStatus.Suspended);
+
+        var teacherRole = await AddRoleAsync(1, RoleNames.Teacher);
+        var parentRole = await AddRoleAsync(2, RoleNames.Parent);
+        var user = await AddUserAsync("teacher@example.com");
+
+        _dbContext.RoleAssignments.AddRange(
+            new RoleAssignment { UserId = user.Id, RoleId = teacherRole.Id, InstitutionId = schoolA.Id, ValidFrom = today },
+            new RoleAssignment { UserId = user.Id, RoleId = parentRole.Id, InstitutionId = schoolB.Id, ValidFrom = today },
+            new RoleAssignment { UserId = user.Id, RoleId = teacherRole.Id, InstitutionId = suspended.Id, ValidFrom = today },
+            new RoleAssignment { UserId = user.Id, RoleId = parentRole.Id, InstitutionId = schoolA.Id, ValidFrom = today.AddDays(-5), ValidTo = today.AddDays(-1) });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _service.GetUserInstitutionRolesAsync(user.Id, user.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(result.Value, Has.Count.EqualTo(2));
+            Assert.That(result.Value![0].InstitutionId, Is.EqualTo(schoolA.Id));
+            Assert.That(result.Value[0].InstitutionName, Is.EqualTo("Alpha Academy"));
+            Assert.That(result.Value[0].Role, Is.EqualTo(RoleNames.Teacher));
+            Assert.That(result.Value[1].InstitutionId, Is.EqualTo(schoolB.Id));
+            Assert.That(result.Value[1].Role, Is.EqualTo(RoleNames.Parent));
+        });
+    }
+
+    [TestCase(RoleNames.InstitutionManager)]
+    [TestCase(RoleNames.InstitutionAdmin)]
+    public async Task GetUserInstitutionRolesAsync_WhenCallerManagesSharedActiveInstitution_ReturnsTargetRoles(
+        string managerRoleName)
+    {
+        var today = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime);
+        var sharedSchool = await AddInstitutionAsync("Shared High", InstitutionStatus.Active);
+        var otherSchool = await AddInstitutionAsync("Other High", InstitutionStatus.Active);
+
+        var managerRole = await AddRoleAsync(1, managerRoleName);
+        var teacherRole = await AddRoleAsync(2, RoleNames.Teacher);
+        var parentRole = await AddRoleAsync(3, RoleNames.Parent);
+
+        var caller = await AddUserAsync("manager@example.com");
+        var target = await AddUserAsync("teacher@example.com");
+
+        _dbContext.RoleAssignments.AddRange(
+            new RoleAssignment { UserId = caller.Id, RoleId = managerRole.Id, InstitutionId = sharedSchool.Id, ValidFrom = today },
+            new RoleAssignment { UserId = target.Id, RoleId = teacherRole.Id, InstitutionId = sharedSchool.Id, ValidFrom = today },
+            new RoleAssignment { UserId = target.Id, RoleId = parentRole.Id, InstitutionId = otherSchool.Id, ValidFrom = today });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _service.GetUserInstitutionRolesAsync(caller.Id, target.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(result.Value, Has.Count.EqualTo(2));
+            Assert.That(result.Value!.Select(r => r.InstitutionId), Is.EquivalentTo([sharedSchool.Id, otherSchool.Id]));
+        });
+    }
+
+    [Test]
+    public async Task GetUserInstitutionRolesAsync_WhenCallerIsNotSelfAndLacksSharedManagerRole_ReturnsForbidden()
+    {
+        var today = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime);
+        var schoolA = await AddInstitutionAsync("School A", InstitutionStatus.Active);
+        var schoolB = await AddInstitutionAsync("School B", InstitutionStatus.Active);
+        var suspendedShared = await AddInstitutionAsync("Suspended Shared", InstitutionStatus.Suspended);
+
+        var managerRole = await AddRoleAsync(1, RoleNames.InstitutionManager);
+        var teacherRole = await AddRoleAsync(2, RoleNames.Teacher);
+        var platformAdminRole = await AddRoleAsync(3, RoleNames.PlatformAdmin);
+
+        var target = await AddUserAsync("target@example.com");
+        var peerTeacher = await AddUserAsync("peer@example.com");
+        var otherSchoolManager = await AddUserAsync("other-mgr@example.com");
+        var expiredManager = await AddUserAsync("expired-mgr@example.com");
+        var suspendedSchoolManager = await AddUserAsync("suspended-mgr@example.com");
+        var platformAdmin = await AddUserAsync("platform@example.com");
+
+        _dbContext.RoleAssignments.AddRange(
+            new RoleAssignment { UserId = target.Id, RoleId = teacherRole.Id, InstitutionId = schoolA.Id, ValidFrom = today },
+            new RoleAssignment { UserId = target.Id, RoleId = teacherRole.Id, InstitutionId = suspendedShared.Id, ValidFrom = today },
+            new RoleAssignment { UserId = peerTeacher.Id, RoleId = teacherRole.Id, InstitutionId = schoolA.Id, ValidFrom = today },
+            new RoleAssignment { UserId = otherSchoolManager.Id, RoleId = managerRole.Id, InstitutionId = schoolB.Id, ValidFrom = today },
+            new RoleAssignment { UserId = expiredManager.Id, RoleId = managerRole.Id, InstitutionId = schoolA.Id, ValidFrom = today.AddDays(-10), ValidTo = today.AddDays(-1) },
+            new RoleAssignment { UserId = suspendedSchoolManager.Id, RoleId = managerRole.Id, InstitutionId = suspendedShared.Id, ValidFrom = today },
+            new RoleAssignment { UserId = platformAdmin.Id, RoleId = platformAdminRole.Id, InstitutionId = null, ValidFrom = today });
+        await _dbContext.SaveChangesAsync();
+
+        var peerResult = await _service.GetUserInstitutionRolesAsync(peerTeacher.Id, target.Id);
+        var otherSchoolResult = await _service.GetUserInstitutionRolesAsync(otherSchoolManager.Id, target.Id);
+        var expiredResult = await _service.GetUserInstitutionRolesAsync(expiredManager.Id, target.Id);
+        var suspendedResult = await _service.GetUserInstitutionRolesAsync(suspendedSchoolManager.Id, target.Id);
+        var platformResult = await _service.GetUserInstitutionRolesAsync(platformAdmin.Id, target.Id);
+        var unknownTargetResult = await _service.GetUserInstitutionRolesAsync(otherSchoolManager.Id, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(peerResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+            Assert.That(otherSchoolResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+            Assert.That(expiredResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+            Assert.That(suspendedResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+            Assert.That(platformResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+            Assert.That(unknownTargetResult.ErrorKind, Is.EqualTo(ResultErrorKind.Forbidden));
+        });
+    }
+
     private async Task<Institution> AddInstitutionAsync(
         string name,
         InstitutionStatus status,

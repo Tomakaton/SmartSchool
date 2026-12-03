@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
+using SmartSchool.API.Contracts.Users;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 
@@ -44,6 +45,45 @@ public sealed class UserIdentityService(
         Guid userId,
         CancellationToken cancellationToken = default)
     {
+        var memberships = await GetActiveInstitutionMembershipsAsync(userId, cancellationToken);
+        return new MyInstitutionsResponse(userId, memberships);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<UserInstitutionRoleResponse>>> GetUserInstitutionRolesAsync(
+        Guid callerUserId,
+        Guid targetUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var targetMemberships = await GetActiveInstitutionMembershipsAsync(targetUserId, cancellationToken);
+
+        if (callerUserId != targetUserId)
+        {
+            var callerMemberships = await GetActiveInstitutionMembershipsAsync(callerUserId, cancellationToken);
+            var managedInstitutionIds = callerMemberships
+                .Where(m => m.Role is RoleNames.InstitutionManager or RoleNames.InstitutionAdmin)
+                .Select(m => m.InstitutionId)
+                .ToHashSet();
+
+            if (!targetMemberships.Any(m => managedInstitutionIds.Contains(m.InstitutionId)))
+            {
+                return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Failure(
+                    "Insufficient permissions to view this user's roles.",
+                    ResultErrorKind.Forbidden);
+            }
+        }
+
+        IReadOnlyList<UserInstitutionRoleResponse> roles = targetMemberships
+            .Select(m => new UserInstitutionRoleResponse(m.Role, m.InstitutionName, m.InstitutionId))
+            .ToList();
+
+        return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Success(roles);
+    }
+
+    private async Task<IReadOnlyList<MyInstitutionMembership>> GetActiveInstitutionMembershipsAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
         var candidates = await dbContext.RoleAssignments
             .AsNoTracking()
             .Where(assignment =>
@@ -66,7 +106,7 @@ public sealed class UserIdentityService(
             })
             .ToListAsync(cancellationToken);
 
-        var memberships = candidates
+        return candidates
             .Where(row =>
             {
                 var today = RoleResolutionService.GetInstitutionToday(_timeProvider, row.TimeZoneId);
@@ -79,7 +119,5 @@ public sealed class UserIdentityService(
                 row.ValidFrom,
                 row.ValidTo))
             .ToList();
-
-        return new MyInstitutionsResponse(userId, memberships);
     }
 }

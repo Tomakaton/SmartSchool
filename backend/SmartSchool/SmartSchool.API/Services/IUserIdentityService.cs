@@ -1,6 +1,7 @@
 using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
+using SmartSchool.API.Contracts.Users;
 
 namespace SmartSchool.API.Services;
 
@@ -22,5 +23,15 @@ public interface IUserIdentityService
     /// </summary>
     Task<MyInstitutionsResponse> GetMyInstitutionsAsync(
         Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns all active institution roles for <paramref name="targetUserId"/> when the caller
+    /// is the target user or holds <c>INSTITUTION_MANAGER</c>/<c>INSTITUTION_ADMIN</c> in an
+    /// active institution the target user belongs to.
+    /// </summary>
+    Task<Result<IReadOnlyList<UserInstitutionRoleResponse>>> GetUserInstitutionRolesAsync(
+        Guid callerUserId,
+        Guid targetUserId,
         CancellationToken cancellationToken = default);
 }
