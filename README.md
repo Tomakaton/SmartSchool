@@ -93,6 +93,7 @@ In Development the OpenAPI document is served at `/openapi/v1.json` and the Scal
 | Method | Route | Auth | Request | Success | Failures |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/auth/me` | Bearer | – | `200` `CurrentUserResponse` | `401` invalid access token |
+| GET | `/api/institutions/me` | Bearer | – | `200` `MyInstitutionsResponse` | `401` invalid access token |
 | POST | `/api/auth/login` | Anonymous | `LoginRequest` | `200` `LoginResponse` | `400` validation, `401` invalid credentials, `403` pending activation |
 | POST | `/api/auth/refresh` | Anonymous | `RefreshTokenRequest` | `200` `RefreshTokenResponse` | `400` validation, `401` invalid/expired/reused token |
 | POST | `/api/auth/logout` | Anonymous | `LogoutRequest` | `204` | `400` validation |

@@ -1,5 +1,6 @@
 using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Contracts.Institutions;
 
 namespace SmartSchool.API.Services;
 
@@ -13,6 +14,13 @@ public interface IUserIdentityService
     /// present.
     /// </summary>
     Task<Result<CurrentUserResponse>> GetCurrentUserAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the caller's currently valid role memberships across <c>ACTIVE</c> institutions.
+    /// </summary>
+    Task<MyInstitutionsResponse> GetMyInstitutionsAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
 }

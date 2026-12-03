@@ -39,7 +39,7 @@ public sealed class RoleResolutionService(
         }
         else
         {
-            var today = GetInstitutionToday(institution.TimeZoneId);
+            var today = GetInstitutionToday(timeProvider, institution.TimeZoneId);
             var roleNames = await dbContext.RoleAssignments
                 .AsNoTracking()
                 .Where(assignment =>
@@ -124,7 +124,7 @@ public sealed class RoleResolutionService(
         return new CancellationChangeToken(cts.Token);
     }
 
-    private DateOnly GetInstitutionToday(string timeZoneId)
+    internal static DateOnly GetInstitutionToday(TimeProvider timeProvider, string timeZoneId)
     {
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
