@@ -54,6 +54,7 @@ public class ModelConfigurationTests
     }
 
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
+    [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Status")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_ExpiresAfterCreated")]
@@ -280,6 +281,89 @@ public class ModelConfigurationTests
             Assert.That(reloaded.UserInfo.DateOfBirth, Is.EqualTo(new DateOnly(2012, 4, 21)));
             Assert.That(reloaded.UserInfo.Gender, Is.EqualTo("MALE"));
             Assert.That(reloaded.UserInfo.PhoneNumber, Is.EqualTo("+9725123456789"));
+        });
+    }
+
+    [TestCase(InstitutionRegistrationRequestStatus.Pending, "PENDING")]
+    [TestCase(InstitutionRegistrationRequestStatus.Approved, "APPROVED")]
+    [TestCase(InstitutionRegistrationRequestStatus.Rejected, "REJECTED")]
+    public void InstitutionRegistrationRequestStatus_IsStoredAsScreamingCaseWireName(
+        InstitutionRegistrationRequestStatus status,
+        string expected)
+    {
+        var converter = _dbContext.Model
+            .FindEntityType(typeof(InstitutionRegistrationRequest))!
+            .FindProperty(nameof(InstitutionRegistrationRequest.Status))!
+            .GetValueConverter()!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(converter.ConvertToProvider(status), Is.EqualTo(expected));
+            Assert.That(converter.ConvertFromProvider(expected), Is.EqualTo(status));
+        });
+    }
+
+    [Test]
+    public void InstitutionRegistrationRequest_ConfiguresCitextEmailXminAndStatusIndex()
+    {
+        var entityType = _dbContext.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(InstitutionRegistrationRequest))!;
+        var emailProperty = entityType.FindProperty(nameof(InstitutionRegistrationRequest.ContactEmail))!;
+        var versionProperty = entityType.FindProperty(nameof(InstitutionRegistrationRequest.Version))!;
+        var indexColumnSets = entityType.GetIndexes()
+            .Select(index => index.Properties.Select(p => p.Name).ToArray())
+            .ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(emailProperty[RelationalAnnotationNames.ColumnType], Is.EqualTo("citext"));
+            Assert.That(versionProperty.IsConcurrencyToken, Is.True);
+            Assert.That(versionProperty.ValueGenerated, Is.EqualTo(ValueGenerated.OnAddOrUpdate));
+            Assert.That(
+                indexColumnSets,
+                Has.Some.EqualTo(new[]
+                {
+                    nameof(InstitutionRegistrationRequest.Status),
+                    nameof(InstitutionRegistrationRequest.SubmittedAt)
+                }));
+        });
+    }
+
+    [Test]
+    public async Task InstitutionRegistrationRequest_CanBeReviewedInPlace()
+    {
+        var reviewer = new User { Email = "admin@smartschool.local", PasswordHash = "hash", IsActivated = true };
+        var submittedAt = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+        var request = new InstitutionRegistrationRequest
+        {
+            InstitutionName = "Haifa Science School",
+            InstitutionType = "HIGH_SCHOOL",
+            TimeZoneId = "Asia/Jerusalem",
+            ContactEmail = "principal@haifascience.edu",
+            ContactFirstName = "David",
+            ContactLastName = "Levi",
+            SubmittedAt = submittedAt
+        };
+
+        _dbContext.AddRange(reviewer, request);
+        await _dbContext.SaveChangesAsync();
+
+        var reviewedAt = submittedAt.AddHours(2);
+        request.Status = InstitutionRegistrationRequestStatus.Rejected;
+        request.ReviewedAt = reviewedAt;
+        request.ReviewedByUserId = reviewer.Id;
+        request.RejectionReason = "Incomplete details";
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.ChangeTracker.Clear();
+        var stored = await _dbContext.InstitutionRegistrationRequests.SingleAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stored.Status, Is.EqualTo(InstitutionRegistrationRequestStatus.Rejected));
+            Assert.That(stored.ReviewedAt, Is.EqualTo(reviewedAt));
+            Assert.That(stored.ReviewedByUserId, Is.EqualTo(reviewer.Id));
+            Assert.That(stored.RejectionReason, Is.EqualTo("Incomplete details"));
         });
     }
 }
