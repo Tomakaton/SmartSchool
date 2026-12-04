@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Auth;
 
 namespace SmartSchool.Tests.Services;
 

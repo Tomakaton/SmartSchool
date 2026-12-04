@@ -6,7 +6,8 @@ using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Controllers;
 using SmartSchool.API.Models.Enums;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Institutions;
+using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.Tests.Controllers;
 

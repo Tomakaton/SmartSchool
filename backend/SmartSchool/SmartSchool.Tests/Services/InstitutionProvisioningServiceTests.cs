@@ -6,7 +6,9 @@ using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Options;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Auth;
+using SmartSchool.API.Services.Institutions;
+using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.Tests.Services;
 

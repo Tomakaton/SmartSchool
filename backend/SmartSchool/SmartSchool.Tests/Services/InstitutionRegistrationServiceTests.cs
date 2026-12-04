@@ -3,7 +3,7 @@ using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models.Enums;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Institutions;
 
 namespace SmartSchool.Tests.Services;
 

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using SmartSchool.API.Configurations.Converters;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 
