@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using SmartSchool.API.Authorization;
+using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
@@ -16,7 +17,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options => JsonSerializationDefaults.Configure(options.JsonSerializerOptions));
+builder.Services.ConfigureHttpJsonOptions(options => JsonSerializationDefaults.Configure(options.SerializerOptions));
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi

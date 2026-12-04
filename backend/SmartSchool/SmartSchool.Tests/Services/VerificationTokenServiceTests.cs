@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Options;
 using SmartSchool.API.Services;
 

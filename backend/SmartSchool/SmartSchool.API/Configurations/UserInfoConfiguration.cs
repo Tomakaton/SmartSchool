@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Configurations;
 
@@ -8,7 +9,12 @@ public class UserInfoConfiguration : IEntityTypeConfiguration<UserInfo>
 {
     public void Configure(EntityTypeBuilder<UserInfo> builder)
     {
-        builder.ToTable("UserInfos");
+        builder.ToTable("UserInfos", table =>
+        {
+            table.HasCheckConstraint(
+                "CK_UserInfos_Gender",
+                "\"Gender\" IN ('MALE', 'FEMALE', 'OTHER')");
+        });
 
         builder.HasKey(info => info.Id);
 
@@ -29,7 +35,8 @@ public class UserInfoConfiguration : IEntityTypeConfiguration<UserInfo>
         builder.Property(info => info.DateOfBirth);
 
         builder.Property(info => info.Gender)
-            .HasMaxLength(32);
+            .HasConversion(GenderValueConverter.Instance)
+            .HasMaxLength(20);
 
         builder.Property(info => info.PhoneNumber)
             .HasMaxLength(32);

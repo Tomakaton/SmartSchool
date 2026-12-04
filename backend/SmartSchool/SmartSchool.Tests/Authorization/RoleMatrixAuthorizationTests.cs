@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using SmartSchool.API.Authorization;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services;
 
 namespace SmartSchool.Tests.Authorization;

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Services;
 

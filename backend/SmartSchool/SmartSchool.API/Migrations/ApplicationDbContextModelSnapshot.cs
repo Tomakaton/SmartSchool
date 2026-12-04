@@ -97,8 +97,8 @@ namespace SmartSchool.API.Migrations
                         .HasColumnType("date");
 
                     b.Property<string>("Gender")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("GovernmentId")
                         .HasMaxLength(50)
@@ -155,6 +155,8 @@ namespace SmartSchool.API.Migrations
 
                     b.ToTable("InstitutionRegistrationRequests", null, t =>
                         {
+                            t.HasCheckConstraint("CK_InstitutionRegistrationRequests_Gender", "\"Gender\" IN ('MALE', 'FEMALE', 'OTHER')");
+
                             t.HasCheckConstraint("CK_InstitutionRegistrationRequests_Status", "\"Status\" IN ('PENDING', 'APPROVED', 'REJECTED')");
                         });
                 });
@@ -338,8 +340,8 @@ namespace SmartSchool.API.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.Property<string>("Gender")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("GovernmentId")
                         .HasMaxLength(50)
@@ -362,7 +364,10 @@ namespace SmartSchool.API.Migrations
                     b.HasIndex("UserId")
                         .IsUnique();
 
-                    b.ToTable("UserInfos", (string)null);
+                    b.ToTable("UserInfos", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserInfos_Gender", "\"Gender\" IN ('MALE', 'FEMALE', 'OTHER')");
+                        });
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.VerificationToken", b =>

@@ -1,3 +1,5 @@
+using SmartSchool.API.Models.Enums;
+
 namespace SmartSchool.API.Models;
 
 /// <summary>
@@ -30,11 +32,4 @@ public class VerificationToken
     /// requests cannot consume the same single-use token twice.
     /// </summary>
     public uint Version { get; private set; }
-}
-
-/// <summary>Purpose of a <see cref="VerificationToken"/>.</summary>
-public enum VerificationTokenType
-{
-    MagicLink,
-    PasswordReset
 }

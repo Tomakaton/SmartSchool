@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services;
 
 namespace SmartSchool.Tests.Services;
@@ -384,7 +385,7 @@ public class UserIdentityServiceTests
             LastName = "Last",
             GovernmentId = "1234567890",
             DateOfBirth = new DateOnly(2012, 4, 21),
-            Gender = "MALE",
+            Gender = Gender.Male,
             PhoneNumber = "+9725123456789"
         });
         await _dbContext.SaveChangesAsync();
@@ -398,7 +399,7 @@ public class UserIdentityServiceTests
             Assert.That(result.Value.LastName, Is.EqualTo("Last"));
             Assert.That(result.Value.GovernmentId, Is.EqualTo("1234567890"));
             Assert.That(result.Value.DateOfBirth, Is.EqualTo(new DateOnly(2012, 4, 21)));
-            Assert.That(result.Value.Gender, Is.EqualTo("MALE"));
+            Assert.That(result.Value.Gender, Is.EqualTo(Gender.Male));
             Assert.That(result.Value.PhoneNumber, Is.EqualTo("+9725123456789"));
         });
     }

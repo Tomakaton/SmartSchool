@@ -7,6 +7,7 @@ using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Options;
 using SmartSchool.API.Services;
 

@@ -1,3 +1,5 @@
+using SmartSchool.API.Models.Enums;
+
 namespace SmartSchool.API.Models;
 
 /// <summary>
@@ -17,6 +19,6 @@ public class UserInfo
 
     public string? GovernmentId { get; set; }
     public DateOnly? DateOfBirth { get; set; }
-    public string? Gender { get; set; }
+    public Gender? Gender { get; set; }
     public string? PhoneNumber { get; set; }
 }

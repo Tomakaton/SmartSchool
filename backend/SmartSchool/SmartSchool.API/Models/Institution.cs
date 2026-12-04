@@ -1,3 +1,5 @@
+using SmartSchool.API.Models.Enums;
+
 namespace SmartSchool.API.Models;
 
 /// <summary>
@@ -24,12 +26,4 @@ public class Institution
     public InstitutionStatus Status { get; set; } = InstitutionStatus.Active;
 
     public DateTime DateCreated { get; set; }
-}
-
-/// <summary>Operational state of an institution.</summary>
-public enum InstitutionStatus
-{
-    Active,
-    Suspended,
-    Archived
 }

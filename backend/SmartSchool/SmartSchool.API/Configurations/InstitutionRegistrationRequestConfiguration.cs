@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Configurations;
 
@@ -14,6 +15,10 @@ public class InstitutionRegistrationRequestConfiguration
             table.HasCheckConstraint(
                 "CK_InstitutionRegistrationRequests_Status",
                 "\"Status\" IN ('PENDING', 'APPROVED', 'REJECTED')");
+
+            table.HasCheckConstraint(
+                "CK_InstitutionRegistrationRequests_Gender",
+                "\"Gender\" IN ('MALE', 'FEMALE', 'OTHER')");
         });
 
         builder.HasKey(request => request.Id);
@@ -52,7 +57,8 @@ public class InstitutionRegistrationRequestConfiguration
         builder.Property(request => request.DateOfBirth);
 
         builder.Property(request => request.Gender)
-            .HasMaxLength(32);
+            .HasConversion(GenderValueConverter.Instance)
+            .HasMaxLength(20);
 
         builder.Property(request => request.PhoneNumber)
             .HasMaxLength(32);

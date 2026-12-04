@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.Tests.Data;
 
@@ -55,7 +56,9 @@ public class ModelConfigurationTests
 
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Status")]
+    [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Gender")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
+    [TestCase(typeof(UserInfo), "CK_UserInfos_Gender")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_ExpiresAfterCreated")]
     public void CheckConstraint_IsConfigured(Type entityType, string constraintName)
@@ -263,7 +266,7 @@ public class ModelConfigurationTests
         info.FirstName = "Jonathan";
         info.GovernmentId = "1234567890";
         info.DateOfBirth = new DateOnly(2012, 4, 21);
-        info.Gender = "MALE";
+        info.Gender = Gender.Male;
         info.PhoneNumber = "+9725123456789";
         await _dbContext.SaveChangesAsync();
 
@@ -279,8 +282,31 @@ public class ModelConfigurationTests
             Assert.That(reloaded.UserInfo.LastName, Is.EqualTo("Doe"));
             Assert.That(reloaded.UserInfo.GovernmentId, Is.EqualTo("1234567890"));
             Assert.That(reloaded.UserInfo.DateOfBirth, Is.EqualTo(new DateOnly(2012, 4, 21)));
-            Assert.That(reloaded.UserInfo.Gender, Is.EqualTo("MALE"));
+            Assert.That(reloaded.UserInfo.Gender, Is.EqualTo(Gender.Male));
             Assert.That(reloaded.UserInfo.PhoneNumber, Is.EqualTo("+9725123456789"));
+        });
+    }
+
+    [TestCase(Gender.Male, "MALE")]
+    [TestCase(Gender.Female, "FEMALE")]
+    [TestCase(Gender.Other, "OTHER")]
+    public void Gender_IsStoredAsScreamingCaseWireName(Gender gender, string expected)
+    {
+        var userInfoConverter = _dbContext.Model
+            .FindEntityType(typeof(UserInfo))!
+            .FindProperty(nameof(UserInfo.Gender))!
+            .GetValueConverter()!;
+        var requestConverter = _dbContext.Model
+            .FindEntityType(typeof(InstitutionRegistrationRequest))!
+            .FindProperty(nameof(InstitutionRegistrationRequest.Gender))!
+            .GetValueConverter()!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(userInfoConverter.ConvertToProvider(gender), Is.EqualTo(expected));
+            Assert.That(userInfoConverter.ConvertFromProvider(expected), Is.EqualTo(gender));
+            Assert.That(requestConverter.ConvertToProvider(gender), Is.EqualTo(expected));
+            Assert.That(requestConverter.ConvertFromProvider(expected), Is.EqualTo(gender));
         });
     }
 

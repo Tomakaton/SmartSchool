@@ -1,3 +1,5 @@
+using SmartSchool.API.Models.Enums;
+
 namespace SmartSchool.API.Models;
 
 /// <summary>
@@ -20,7 +22,7 @@ public class InstitutionRegistrationRequest
 
     public string? GovernmentId { get; set; }
     public DateOnly? DateOfBirth { get; set; }
-    public string? Gender { get; set; }
+    public Gender? Gender { get; set; }
     public string? PhoneNumber { get; set; }
 
     public InstitutionRegistrationRequestStatus Status { get; set; } =
@@ -39,12 +41,4 @@ public class InstitutionRegistrationRequest
     /// admins cannot review the same request concurrently.
     /// </summary>
     public uint Version { get; private set; }
-}
-
-/// <summary>Review state of an <see cref="InstitutionRegistrationRequest"/>.</summary>
-public enum InstitutionRegistrationRequestStatus
-{
-    Pending,
-    Approved,
-    Rejected
 }

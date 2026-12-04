@@ -5,6 +5,7 @@ using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Contracts.Users;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Services;
 
