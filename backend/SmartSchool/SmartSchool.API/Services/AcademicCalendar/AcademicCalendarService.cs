@@ -84,17 +84,10 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
 
         dbContext.AcademicYears.Add(academicYear);
 
-        try
+        var saveResult = await SaveWithUniqueViolationHandlingAsync(MapAcademicYearUniqueViolation, cancellationToken);
+        if (!saveResult.Succeeded)
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation
-        } pgEx)
-        {
-            dbContext.ChangeTracker.Clear();
-            return MapAcademicYearUniqueViolation<AcademicYearResponse>(pgEx.ConstraintName);
+            return Result<AcademicYearResponse>.Failure(saveResult.Error!, saveResult.ErrorKind);
         }
 
         return Result<AcademicYearResponse>.Success(new AcademicYearResponse(
@@ -186,21 +179,7 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         academicYear.EndDate = endDate;
         academicYear.IsCurrent = targetIsCurrent;
 
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation
-        } pgEx)
-        {
-            dbContext.ChangeTracker.Clear();
-            var mapped = MapAcademicYearUniqueViolation<object>(pgEx.ConstraintName);
-            return Result.Failure(mapped.Error!, mapped.ErrorKind);
-        }
-
-        return Result.Success();
+        return await SaveWithUniqueViolationHandlingAsync(MapAcademicYearUniqueViolation, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -306,17 +285,10 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
 
         dbContext.Terms.Add(term);
 
-        try
+        var saveResult = await SaveWithUniqueViolationHandlingAsync(MapTermUniqueViolation, cancellationToken);
+        if (!saveResult.Succeeded)
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation
-        } pgEx)
-        {
-            dbContext.ChangeTracker.Clear();
-            return MapTermUniqueViolation<TermResponse>(pgEx.ConstraintName);
+            return Result<TermResponse>.Failure(saveResult.Error!, saveResult.ErrorKind);
         }
 
         return Result<TermResponse>.Success(new TermResponse(
@@ -400,21 +372,7 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         term.EndDate = endDate;
         term.IsActive = targetIsActive;
 
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation
-        } pgEx)
-        {
-            dbContext.ChangeTracker.Clear();
-            var mapped = MapTermUniqueViolation<object>(pgEx.ConstraintName);
-            return Result.Failure(mapped.Error!, mapped.ErrorKind);
-        }
-
-        return Result.Success();
+        return await SaveWithUniqueViolationHandlingAsync(MapTermUniqueViolation, cancellationToken);
     }
 
     private static Result? ValidateDateRangeInput(
@@ -480,13 +438,32 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         return null;
     }
 
-    private static Result<T> MapAcademicYearUniqueViolation<T>(string? constraintName) =>
-        constraintName == "IX_AcademicYears_InstitutionId_IsCurrent"
-            ? Result<T>.Failure("Another academic year is already marked as current.", ResultErrorKind.Validation)
-            : Result<T>.Failure("An academic year with that name already exists in this institution.", ResultErrorKind.Conflict);
+    private async Task<Result> SaveWithUniqueViolationHandlingAsync(
+        Func<string?, Result> mapViolation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        } pgEx)
+        {
+            dbContext.ChangeTracker.Clear();
+            return mapViolation(pgEx.ConstraintName);
+        }
+    }
 
-    private static Result<T> MapTermUniqueViolation<T>(string? constraintName) =>
+    private static Result MapAcademicYearUniqueViolation(string? constraintName) =>
+        constraintName == "IX_AcademicYears_InstitutionId_IsCurrent"
+            ? Result.Failure("Another academic year is already marked as current.", ResultErrorKind.Validation)
+            : Result.Failure("An academic year with that name already exists in this institution.", ResultErrorKind.Conflict);
+
+    private static Result MapTermUniqueViolation(string? constraintName) =>
         constraintName == "IX_Terms_AcademicYearId_IsActive"
-            ? Result<T>.Failure("Another term is already active in this academic year.", ResultErrorKind.Validation)
-            : Result<T>.Failure("A term with that name already exists in this academic year.", ResultErrorKind.Conflict);
+            ? Result.Failure("Another term is already active in this academic year.", ResultErrorKind.Validation)
+            : Result.Failure("A term with that name already exists in this academic year.", ResultErrorKind.Conflict);
 }
