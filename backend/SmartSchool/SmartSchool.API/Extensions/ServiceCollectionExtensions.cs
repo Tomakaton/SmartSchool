@@ -12,6 +12,7 @@ using SmartSchool.API.Middleware;
 using SmartSchool.API.ModelBinding;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
+using SmartSchool.API.Services.AcademicCalendar;
 using SmartSchool.API.Services.Admin;
 using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Institutions;
@@ -57,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInstitutionRegistrationService, InstitutionRegistrationService>();
         services.AddScoped<IInstitutionProvisioningService, InstitutionProvisioningService>();
         services.AddScoped<IInstitutionProfileService, InstitutionProfileService>();
+        services.AddScoped<IAcademicCalendarService, AcademicCalendarService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
