@@ -154,6 +154,51 @@ public class FacilitiesServiceTests
         });
     }
 
+    [Test]
+    public async Task UpdateBuildingAsync_SupportsSwappingRoomNumbersAndReusingVacatedNumber()
+    {
+        var created = (await _service.CreateBuildingAsync(
+            _schoolA.Id,
+            new CreateBuildingRequest(
+                "Science Wing",
+                [new CreateRoomItemRequest("101", 20), new CreateRoomItemRequest("102", 30)]))).Value!;
+        var room101 = created.Rooms.Single(r => r.RoomNumber == "101");
+        var room102 = created.Rooms.Single(r => r.RoomNumber == "102");
+
+        var swapResult = await _service.UpdateBuildingAsync(
+            _schoolA.Id,
+            created.Id,
+            new UpdateBuildingRequest(
+                "Science Wing",
+                [
+                    new UpsertRoomItemRequest(room101.Id, "102", 25),
+                    new UpsertRoomItemRequest(room102.Id, "101", 35)
+                ]));
+
+        var reuseResult = await _service.UpdateBuildingAsync(
+            _schoolA.Id,
+            created.Id,
+            new UpdateBuildingRequest(
+                "Science Wing",
+                [
+                    new UpsertRoomItemRequest(room101.Id, "103", 25),
+                    new UpsertRoomItemRequest(null, "102", 18)
+                ]));
+
+        var buildings = await _service.GetBuildingsAsync(_schoolA.Id);
+        var rooms = buildings.Single().Rooms;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(swapResult.Succeeded, Is.True, swapResult.Error);
+            Assert.That(reuseResult.Succeeded, Is.True, reuseResult.Error);
+            Assert.That(rooms.Select(r => r.RoomNumber), Is.EqualTo(new[] { "101", "102", "103" }));
+            Assert.That(rooms.Single(r => r.Id == room102.Id).RoomNumber, Is.EqualTo("101"));
+            Assert.That(rooms.Single(r => r.Id == room101.Id).RoomNumber, Is.EqualTo("103"));
+            Assert.That(rooms.Single(r => r.RoomNumber == "102").Capacity, Is.EqualTo(18));
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,

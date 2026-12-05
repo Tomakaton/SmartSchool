@@ -160,20 +160,35 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
                 ResultErrorKind.Conflict);
         }
 
+        RoomUpsertPlan? upsertPlan = null;
         if (request.Rooms is not null)
         {
-            var upsertError = ApplyRoomUpserts(building, request.Rooms);
-            if (upsertError is not null)
+            var planResult = BuildRoomUpsertPlan(building, request.Rooms);
+            if (!planResult.Succeeded)
             {
-                return upsertError;
+                return Result.Failure(planResult.Error!, planResult.ErrorKind);
             }
+
+            upsertPlan = planResult.Value!;
         }
 
         building.Name = name;
 
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            if (upsertPlan is { RequiresStagedRename: true })
+            {
+                await SaveStagedRoomUpsertsAsync(building, upsertPlan, cancellationToken);
+            }
+            else
+            {
+                if (upsertPlan is not null)
+                {
+                    ApplyRoomUpsertPlan(building, upsertPlan);
+                }
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
         {
@@ -189,14 +204,63 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
         return Result.Success();
     }
 
-    private static Result? ApplyRoomUpserts(
+    private async Task SaveStagedRoomUpsertsAsync(
+        Building building,
+        RoomUpsertPlan plan,
+        CancellationToken cancellationToken)
+    {
+        var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        await using (transaction)
+        {
+            foreach (var update in plan.Updates.Where(item =>
+                         !string.Equals(item.Room.RoomNumber, item.RoomNumber, StringComparison.Ordinal)))
+            {
+                update.Room.RoomNumber = $"__tmp_{Guid.NewGuid():N}";
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            ApplyRoomUpsertPlan(building, plan);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+    }
+
+    private static void ApplyRoomUpsertPlan(Building building, RoomUpsertPlan plan)
+    {
+        foreach (var (room, roomNumber, capacity) in plan.Updates)
+        {
+            room.RoomNumber = roomNumber;
+            room.Capacity = capacity;
+        }
+
+        foreach (var (roomNumber, capacity) in plan.Inserts)
+        {
+            building.Rooms.Add(new Room
+            {
+                BuildingId = building.Id,
+                RoomNumber = roomNumber,
+                Capacity = capacity
+            });
+        }
+    }
+
+    private static Result<RoomUpsertPlan> BuildRoomUpsertPlan(
         Building building,
         IReadOnlyList<UpsertRoomItemRequest> roomItems)
     {
         var existingById = building.Rooms.ToDictionary(room => room.Id);
         var seenIds = new HashSet<long>();
         var finalRoomNumbers = new Dictionary<long, string>();
-        var normalizedItems = new List<(long? Id, string RoomNumber, int Capacity)>(roomItems.Count);
+        var updates = new List<(Room Room, string RoomNumber, int Capacity)>();
+        var inserts = new List<(string RoomNumber, int Capacity)>();
 
         foreach (var existingRoom in building.Rooms)
         {
@@ -208,30 +272,39 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
             var roomNumber = item.RoomNumber.Trim();
             if (string.IsNullOrEmpty(roomNumber))
             {
-                return Result.Failure("Room number is required.", ResultErrorKind.Validation);
+                return Result<RoomUpsertPlan>.Failure("Room number is required.", ResultErrorKind.Validation);
             }
 
             if (item.Capacity <= 0)
             {
-                return Result.Failure("Room capacity must be greater than zero.", ResultErrorKind.Validation);
+                return Result<RoomUpsertPlan>.Failure(
+                    "Room capacity must be greater than zero.",
+                    ResultErrorKind.Validation);
             }
 
             if (item.Id is { } roomId)
             {
                 if (!seenIds.Add(roomId))
                 {
-                    return Result.Failure($"Duplicate room ID '{roomId}' in request.", ResultErrorKind.Validation);
+                    return Result<RoomUpsertPlan>.Failure(
+                        $"Duplicate room ID '{roomId}' in request.",
+                        ResultErrorKind.Validation);
                 }
 
-                if (!existingById.ContainsKey(roomId))
+                if (!existingById.TryGetValue(roomId, out var existingRoom))
                 {
-                    return Result.Failure("Room was not found in this building.", ResultErrorKind.NotFound);
+                    return Result<RoomUpsertPlan>.Failure(
+                        "Room was not found in this building.",
+                        ResultErrorKind.NotFound);
                 }
 
                 finalRoomNumbers[roomId] = roomNumber;
+                updates.Add((existingRoom, roomNumber, item.Capacity));
             }
-
-            normalizedItems.Add((item.Id, roomNumber, item.Capacity));
+            else
+            {
+                inserts.Add((roomNumber, item.Capacity));
+            }
         }
 
         var usedNumbers = new HashSet<string>(StringComparer.Ordinal);
@@ -239,41 +312,38 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
         {
             if (!usedNumbers.Add(roomNumber))
             {
-                return Result.Failure(
+                return Result<RoomUpsertPlan>.Failure(
                     $"Duplicate room number '{roomNumber}' in this building.",
                     ResultErrorKind.Conflict);
             }
         }
 
-        foreach (var (id, roomNumber, _) in normalizedItems.Where(entry => entry.Id is null))
+        foreach (var (roomNumber, _) in inserts)
         {
             if (!usedNumbers.Add(roomNumber))
             {
-                return Result.Failure(
+                return Result<RoomUpsertPlan>.Failure(
                     $"Duplicate room number '{roomNumber}' in this building.",
                     ResultErrorKind.Conflict);
             }
         }
 
-        foreach (var (id, roomNumber, capacity) in normalizedItems)
-        {
-            if (id is { } roomId)
-            {
-                var room = existingById[roomId];
-                room.RoomNumber = roomNumber;
-                room.Capacity = capacity;
-            }
-            else
-            {
-                building.Rooms.Add(new Room
-                {
-                    BuildingId = building.Id,
-                    RoomNumber = roomNumber,
-                    Capacity = capacity
-                });
-            }
-        }
+        var vacatedNumbers = updates
+            .Where(item => !string.Equals(item.Room.RoomNumber, item.RoomNumber, StringComparison.Ordinal))
+            .Select(item => item.Room.RoomNumber)
+            .ToHashSet(StringComparer.Ordinal);
 
-        return null;
+        var requiresStagedRename = vacatedNumbers.Count > 0
+            && (updates.Any(item =>
+                    !string.Equals(item.Room.RoomNumber, item.RoomNumber, StringComparison.Ordinal)
+                    && vacatedNumbers.Contains(item.RoomNumber))
+                || inserts.Any(item => vacatedNumbers.Contains(item.RoomNumber)));
+
+        return Result<RoomUpsertPlan>.Success(new RoomUpsertPlan(updates, inserts, requiresStagedRename));
     }
+
+    private sealed record RoomUpsertPlan(
+        IReadOnlyList<(Room Room, string RoomNumber, int Capacity)> Updates,
+        IReadOnlyList<(string RoomNumber, int Capacity)> Inserts,
+        bool RequiresStagedRename);
 }
