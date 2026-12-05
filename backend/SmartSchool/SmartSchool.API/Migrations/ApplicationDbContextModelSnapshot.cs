@@ -67,6 +67,31 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Buildings_InstitutionId_Name");
+
+                    b.ToTable("Buildings", (string)null);
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Institution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -328,6 +353,37 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Room", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("BuildingId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RoomNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuildingId", "RoomNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Rooms_BuildingId_RoomNumber");
+
+                    b.ToTable("Rooms", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Rooms_Capacity", "\"Capacity\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Term", b =>
                 {
                     b.Property<long>("Id")
@@ -523,6 +579,17 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("Institution");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Institution", "Institution")
+                        .WithMany()
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.InstitutionRegistrationRequest", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.User", "ReviewedByUser")
@@ -577,6 +644,17 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Room", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Building", "Building")
+                        .WithMany("Rooms")
+                        .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Building");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Term", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.AcademicYear", "AcademicYear")
@@ -613,6 +691,11 @@ namespace SmartSchool.API.Migrations
             modelBuilder.Entity("SmartSchool.API.Models.AcademicYear", b =>
                 {
                     b.Navigation("Terms");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
+                {
+                    b.Navigation("Rooms");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Role", b =>

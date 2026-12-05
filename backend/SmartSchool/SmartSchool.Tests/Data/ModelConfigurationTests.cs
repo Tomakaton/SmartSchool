@@ -59,6 +59,7 @@ public class ModelConfigurationTests
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Gender")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
+    [TestCase(typeof(Room), "CK_Rooms_Capacity")]
     [TestCase(typeof(Term), "CK_Terms_ValidDates")]
     [TestCase(typeof(UserInfo), "CK_UserInfos_Gender")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
@@ -415,6 +416,24 @@ public class ModelConfigurationTests
             Assert.That(termNameIndex.IsUnique, Is.True);
             Assert.That(termActiveIndex.IsUnique, Is.True);
             Assert.That(termActiveIndex.GetFilter(), Is.EqualTo("\"IsActive\" = TRUE"));
+        });
+    }
+
+    [Test]
+    public void BuildingAndRoom_ConfigureUniqueIndexes()
+    {
+        var designTimeModel = _dbContext.GetService<IDesignTimeModel>().Model;
+        var buildingNameIndex = designTimeModel.FindEntityType(typeof(Building))!
+            .GetIndexes()
+            .Single(index => index.GetDatabaseName() == "IX_Buildings_InstitutionId_Name");
+        var roomNumberIndex = designTimeModel.FindEntityType(typeof(Room))!
+            .GetIndexes()
+            .Single(index => index.GetDatabaseName() == "IX_Rooms_BuildingId_RoomNumber");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(buildingNameIndex.IsUnique, Is.True);
+            Assert.That(roomNumberIndex.IsUnique, Is.True);
         });
     }
 }
