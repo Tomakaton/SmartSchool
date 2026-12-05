@@ -1,6 +1,7 @@
 using System.Text.Json;
 using SmartSchool.API.Contracts.Admin;
 using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Models;
 using static SmartSchool.Tests.TestHelpers.RecordValidationHelper;
 
 namespace SmartSchool.Tests.Contracts;
@@ -141,6 +142,29 @@ public class AdminRequestValidationTests
 
         Assert.Throws<JsonException>(
             () => JsonSerializer.Deserialize<ReviewInstitutionRegistrationRequest>(json, options));
+    }
+
+    [TestCase("{\"role\":\"PLATFORM_ADMIN\"}", RoleNames.PlatformAdmin)]
+    [TestCase("{\"role\":null}", null)]
+    public void UpdatePlatformRoleRequest_DeserializesExplicitRoleOrNull(string json, string? expectedRole)
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        JsonSerializationDefaults.Configure(options);
+
+        var parsed = JsonSerializer.Deserialize<UpdatePlatformRoleRequest>(json, options);
+
+        Assert.That(parsed, Is.Not.Null);
+        Assert.That(parsed!.Role, Is.EqualTo(expectedRole));
+    }
+
+    [Test]
+    public void UpdatePlatformRoleRequest_WhenRoleKeyMissing_ThrowsJsonException()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        JsonSerializationDefaults.Configure(options);
+
+        Assert.Throws<JsonException>(
+            () => JsonSerializer.Deserialize<UpdatePlatformRoleRequest>("{}", options));
     }
 
     private static CreateInstitutionRequest CreateValidCreateInstitutionRequest() => new(

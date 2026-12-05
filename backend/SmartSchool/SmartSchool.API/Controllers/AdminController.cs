@@ -151,4 +151,33 @@ public class AdminController(
 
         return Ok(result.Value);
     }
+
+    /// <summary>
+    /// Grants or revokes global <c>PLATFORM_ADMIN</c> privileges for a user, rotating their
+    /// security stamp and evicting cached platform roles immediately.
+    /// </summary>
+    [HttpPut("users/{userId:guid}/platform-role")]
+    public async Task<ActionResult> UpdatePlatformRole(
+        Guid userId,
+        UpdatePlatformRoleRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await adminUserService.UpdatePlatformRoleAsync(
+            callerUserId,
+            userId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
 }

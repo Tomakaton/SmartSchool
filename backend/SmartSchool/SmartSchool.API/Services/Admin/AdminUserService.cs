@@ -1,14 +1,20 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SmartSchool.API.Contracts.Admin;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.API.Services.Admin;
 
 /// <inheritdoc />
-public sealed class AdminUserService(ApplicationDbContext dbContext) : IAdminUserService
+public sealed class AdminUserService(
+    ApplicationDbContext dbContext,
+    IRoleResolutionService roleResolutionService,
+    TimeProvider? timeProvider = null) : IAdminUserService
 {
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     /// <inheritdoc />
     public async Task<PagedResponse<AdminUserSummaryResponse>> GetUsersAsync(
         string? query,
@@ -77,6 +83,160 @@ public sealed class AdminUserService(ApplicationDbContext dbContext) : IAdminUse
 
         return Result<AdminUserInstitutionsResponse>.Success(
             new AdminUserInstitutionsResponse(userId, assignments));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> UpdatePlatformRoleAsync(
+        Guid callerUserId,
+        Guid targetUserId,
+        UpdatePlatformRoleRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Role is not null && !string.Equals(request.Role, RoleNames.PlatformAdmin, StringComparison.Ordinal))
+        {
+            return Result.Failure(
+                $"Role must be '{RoleNames.PlatformAdmin}' or null.",
+                ResultErrorKind.Validation);
+        }
+
+        var targetUser = await dbContext.Users
+            .FirstOrDefaultAsync(user => user.Id == targetUserId, cancellationToken);
+
+        if (targetUser is null)
+        {
+            return Result.Failure("User was not found.", ResultErrorKind.NotFound);
+        }
+
+        var platformAdminRole = await dbContext.Roles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(role => role.Name == RoleNames.PlatformAdmin && role.IsActive, cancellationToken)
+            ?? throw new InvalidOperationException(
+                $"Seeded active role '{RoleNames.PlatformAdmin}' is missing.");
+
+        var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
+
+        return request.Role is not null
+            ? await GrantPlatformAdminAsync(targetUser, platformAdminRole.Id, today, cancellationToken)
+            : await RevokePlatformAdminAsync(callerUserId, targetUser, platformAdminRole.Id, today, cancellationToken);
+    }
+
+    private async Task<Result> GrantPlatformAdminAsync(
+        User targetUser,
+        long platformAdminRoleId,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var openAssignments = await dbContext.RoleAssignments
+            .Where(assignment =>
+                assignment.UserId == targetUser.Id
+                && assignment.RoleId == platformAdminRoleId
+                && assignment.InstitutionId == null
+                && (assignment.ValidTo == null || assignment.ValidTo >= today))
+            .ToListAsync(cancellationToken);
+
+        if (openAssignments.Any(assignment => assignment.ValidFrom <= today))
+        {
+            return Result.Success();
+        }
+
+        foreach (var futureOpenAssignment in openAssignments.Where(assignment =>
+                     assignment.ValidFrom > today && assignment.ValidTo == null))
+        {
+            dbContext.RoleAssignments.Remove(futureOpenAssignment);
+        }
+
+        dbContext.RoleAssignments.Add(new RoleAssignment
+        {
+            UserId = targetUser.Id,
+            RoleId = platformAdminRoleId,
+            InstitutionId = null,
+            ValidFrom = today
+        });
+
+        targetUser.RotateSecurityStamp();
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
+        {
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure(
+                "A concurrent update modified the user's platform role.",
+                ResultErrorKind.Conflict);
+        }
+
+        roleResolutionService.EvictUserRoles(targetUser.Id, institutionId: null);
+        return Result.Success();
+    }
+
+    private async Task<Result> RevokePlatformAdminAsync(
+        Guid callerUserId,
+        User targetUser,
+        long platformAdminRoleId,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        if (callerUserId == targetUser.Id)
+        {
+            return Result.Failure(
+                "You cannot revoke your own platform admin role.",
+                ResultErrorKind.Validation);
+        }
+
+        var openAssignments = await dbContext.RoleAssignments
+            .Where(assignment =>
+                assignment.UserId == targetUser.Id
+                && assignment.RoleId == platformAdminRoleId
+                && assignment.InstitutionId == null
+                && (assignment.ValidTo == null || assignment.ValidTo >= today))
+            .ToListAsync(cancellationToken);
+
+        if (openAssignments.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        var hasOtherActivePlatformAdmin = await dbContext.RoleAssignments
+            .AsNoTracking()
+            .AnyAsync(
+                assignment =>
+                    assignment.UserId != targetUser.Id
+                    && assignment.RoleId == platformAdminRoleId
+                    && assignment.InstitutionId == null
+                    && assignment.ValidFrom <= today
+                    && (assignment.ValidTo == null || assignment.ValidTo >= today)
+                    && assignment.User.IsActivated,
+                cancellationToken);
+
+        if (!hasOtherActivePlatformAdmin)
+        {
+            return Result.Failure(
+                "Cannot revoke the last active platform administrator.",
+                ResultErrorKind.Conflict);
+        }
+
+        foreach (var assignment in openAssignments)
+        {
+            if (assignment.ValidFrom < today)
+            {
+                assignment.ValidTo = today.AddDays(-1);
+            }
+            else
+            {
+                dbContext.RoleAssignments.Remove(assignment);
+            }
+        }
+
+        targetUser.RotateSecurityStamp();
+        await dbContext.SaveChangesAsync(cancellationToken);
+        roleResolutionService.EvictUserRoles(targetUser.Id, institutionId: null);
+
+        return Result.Success();
     }
 
     private IQueryable<User> ApplySearchFilter(IQueryable<User> usersQuery, string? query)

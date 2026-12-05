@@ -17,4 +17,10 @@ public interface IAdminUserService
     Task<Result<AdminUserInstitutionsResponse>> GetUserInstitutionsAsync(
         Guid userId,
         CancellationToken cancellationToken = default);
+
+    Task<Result> UpdatePlatformRoleAsync(
+        Guid callerUserId,
+        Guid targetUserId,
+        UpdatePlatformRoleRequest request,
+        CancellationToken cancellationToken = default);
 }
