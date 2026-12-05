@@ -1,10 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Reflection;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmartSchool.API.Authorization;
+using SmartSchool.API.Controllers;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
@@ -345,4 +347,57 @@ public class RoleMatrixAuthorizationTests
         roleResolution.EvictUserRoles(userId, institutionId);
     }
 
+    [TestCase(typeof(AdminController), PolicyNames.PlatformAdmin)]
+    [TestCase(typeof(AcademicYearsController), PolicyNames.InstitutionManager)]
+    [TestCase(typeof(BuildingsController), PolicyNames.InstitutionManager)]
+    [TestCase(typeof(CoursesController), PolicyNames.InstitutionManager)]
+    public async Task Phase2Controllers_EnforceExpectedPolicyAcrossAllRoles(
+        Type controllerType,
+        string expectedPolicy)
+    {
+        var controllerPolicy = controllerType.GetCustomAttribute<AuthorizeAttribute>()?.Policy;
+        Assert.That(controllerPolicy, Is.EqualTo(expectedPolicy));
+
+        var institution = await AddInstitutionAsync(InstitutionStatus.Active);
+
+        foreach (var roleName in RoleNames.All)
+        {
+            var user = await AddUserAsync();
+            var isPlatformRole = roleName == RoleNames.PlatformAdmin;
+            await AssignRoleAsync(user.Id, roleName, isPlatformRole ? null : institution.Id);
+
+            var expectedAllowed = AllowedPoliciesByRole[roleName].Contains(controllerPolicy!);
+            var result = await AuthorizeAsync(user.Id, institution.Id, controllerPolicy!);
+
+            Assert.That(
+                result.Succeeded,
+                Is.EqualTo(expectedAllowed),
+                $"Expected {controllerType.Name} ({controllerPolicy}) to {(expectedAllowed ? "allow" : "deny")} {roleName}.");
+        }
+    }
+
+    [Test]
+    public async Task InstitutionsController_GetProfile_EnforcesInstitutionManagerPolicyAcrossAllRoles()
+    {
+        var method = typeof(InstitutionsController).GetMethod(nameof(InstitutionsController.GetProfile))!;
+        var policy = method.GetCustomAttribute<AuthorizeAttribute>()?.Policy;
+        Assert.That(policy, Is.EqualTo(PolicyNames.InstitutionManager));
+
+        var institution = await AddInstitutionAsync(InstitutionStatus.Active);
+
+        foreach (var roleName in RoleNames.All)
+        {
+            var user = await AddUserAsync();
+            var isPlatformRole = roleName == RoleNames.PlatformAdmin;
+            await AssignRoleAsync(user.Id, roleName, isPlatformRole ? null : institution.Id);
+
+            var expectedAllowed = AllowedPoliciesByRole[roleName].Contains(policy!);
+            var result = await AuthorizeAsync(user.Id, institution.Id, policy!);
+
+            Assert.That(
+                result.Succeeded,
+                Is.EqualTo(expectedAllowed),
+                $"Expected InstitutionsController.GetProfile to {(expectedAllowed ? "allow" : "deny")} {roleName}.");
+        }
+    }
 }
