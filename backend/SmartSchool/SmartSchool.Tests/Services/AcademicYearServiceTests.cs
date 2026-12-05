@@ -216,6 +216,28 @@ public class AcademicYearServiceTests
         });
     }
 
+    [Test]
+    public async Task UpdateAcademicYearAsync_WhenIsCurrentOmitted_PreservesExistingFlag()
+    {
+        var created = (await _service.CreateAcademicYearAsync(
+            _schoolA.Id,
+            new CreateAcademicYearRequest("2026-2027", new(2026, 9, 1), new(2027, 6, 30), IsCurrent: true))).Value!;
+
+        var result = await _service.UpdateAcademicYearAsync(
+            _schoolA.Id,
+            created.Id,
+            new UpdateAcademicYearRequest("2026-2027 Renamed", new(2026, 9, 1), new(2027, 6, 30)));
+
+        var updated = await _dbContext.AcademicYears.SingleAsync(year => year.Id == created.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(updated.Name, Is.EqualTo("2026-2027 Renamed"));
+            Assert.That(updated.IsCurrent, Is.True);
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,

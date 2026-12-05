@@ -6,4 +6,4 @@ public sealed record UpdateAcademicYearRequest(
     [param: Required, MaxLength(100)] string Name,
     [param: Required] DateOnly? StartDate,
     [param: Required] DateOnly? EndDate,
-    bool IsCurrent = false);
+    bool? IsCurrent = null);

@@ -230,6 +230,46 @@ public class TermServiceTests
         });
     }
 
+    [Test]
+    public async Task CreateTermAsync_WhenNameIsWhitespace_ReturnsTermSpecificMessage()
+    {
+        var result = await _service.CreateTermAsync(
+            _schoolA.Id,
+            _yearA.Id,
+            new CreateTermRequest("   ", new(2026, 9, 1), new(2027, 1, 15)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+            Assert.That(result.Error, Is.EqualTo("Term name is required."));
+        });
+    }
+
+    [Test]
+    public async Task UpdateTermAsync_WhenIsActiveOmitted_PreservesExistingFlag()
+    {
+        var created = (await _service.CreateTermAsync(
+            _schoolA.Id,
+            _yearA.Id,
+            new CreateTermRequest("Fall 2026", new(2026, 9, 1), new(2027, 1, 15), IsActive: true))).Value!;
+
+        var result = await _service.UpdateTermAsync(
+            _schoolA.Id,
+            _yearA.Id,
+            created.Id,
+            new UpdateTermRequest("Fall 2026 Renamed", new(2026, 9, 1), new(2027, 1, 15)));
+
+        var updated = await _dbContext.Terms.SingleAsync(term => term.Id == created.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(updated.Name, Is.EqualTo("Fall 2026 Renamed"));
+            Assert.That(updated.IsActive, Is.True);
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,

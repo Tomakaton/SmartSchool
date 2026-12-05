@@ -33,7 +33,8 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         CreateAcademicYearRequest request,
         CancellationToken cancellationToken = default)
     {
-        var validationError = ValidateAcademicYearInput(
+        var validationError = ValidateDateRangeInput(
+            "Academic year",
             request.Name,
             request.StartDate,
             request.EndDate,
@@ -121,7 +122,8 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
             return Result.Failure("Academic year was not found.", ResultErrorKind.NotFound);
         }
 
-        var validationError = ValidateAcademicYearInput(
+        var validationError = ValidateDateRangeInput(
+            "Academic year",
             request.Name,
             request.StartDate,
             request.EndDate,
@@ -147,7 +149,9 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
                 ResultErrorKind.Conflict);
         }
 
-        if (request.IsCurrent && !academicYear.IsCurrent)
+        var targetIsCurrent = request.IsCurrent ?? academicYear.IsCurrent;
+
+        if (targetIsCurrent && !academicYear.IsCurrent)
         {
             var hasOtherCurrentYear = await dbContext.AcademicYears
                 .AsNoTracking()
@@ -180,7 +184,7 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         academicYear.Name = name;
         academicYear.StartDate = startDate;
         academicYear.EndDate = endDate;
-        academicYear.IsCurrent = request.IsCurrent;
+        academicYear.IsCurrent = targetIsCurrent;
 
         try
         {
@@ -372,7 +376,9 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
                 ResultErrorKind.Conflict);
         }
 
-        if (request.IsActive && !term.IsActive)
+        var targetIsActive = request.IsActive ?? term.IsActive;
+
+        if (targetIsActive && !term.IsActive)
         {
             var hasOtherActiveTerm = await dbContext.Terms
                 .AsNoTracking()
@@ -392,7 +398,7 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         term.Name = name;
         term.StartDate = startDate;
         term.EndDate = endDate;
-        term.IsActive = request.IsActive;
+        term.IsActive = targetIsActive;
 
         try
         {
@@ -411,7 +417,8 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         return Result.Success();
     }
 
-    private static Result? ValidateAcademicYearInput(
+    private static Result? ValidateDateRangeInput(
+        string entityLabel,
         string rawName,
         DateOnly? rawStartDate,
         DateOnly? rawEndDate,
@@ -425,7 +432,7 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
 
         if (string.IsNullOrEmpty(name))
         {
-            return Result.Failure("Academic year name is required.", ResultErrorKind.Validation);
+            return Result.Failure($"{entityLabel} name is required.", ResultErrorKind.Validation);
         }
 
         if (rawStartDate is null || rawEndDate is null)
@@ -450,7 +457,8 @@ public sealed class AcademicCalendarService(ApplicationDbContext dbContext) : IA
         out DateOnly startDate,
         out DateOnly endDate)
     {
-        var baseError = ValidateAcademicYearInput(
+        var baseError = ValidateDateRangeInput(
+            "Term",
             rawName,
             rawStartDate,
             rawEndDate,

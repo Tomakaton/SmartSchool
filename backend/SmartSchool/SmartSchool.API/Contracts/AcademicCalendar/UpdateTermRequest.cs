@@ -6,4 +6,4 @@ public sealed record UpdateTermRequest(
     [param: Required, MaxLength(100)] string Name,
     [param: Required] DateOnly? StartDate,
     [param: Required] DateOnly? EndDate,
-    bool IsActive = false);
+    bool? IsActive = null);
