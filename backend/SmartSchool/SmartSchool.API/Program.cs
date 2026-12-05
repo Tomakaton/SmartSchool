@@ -12,6 +12,7 @@ using SmartSchool.API.Data;
 using SmartSchool.API.Middleware;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
+using SmartSchool.API.Services.Admin;
 using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Institutions;
 using SmartSchool.API.Services.Users;
@@ -20,7 +21,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options =>
+    {
+        options.ModelBinderProviders.Insert(0, new ScreamingSnakeEnumModelBinderProvider());
+    })
     .AddJsonOptions(options => JsonSerializationDefaults.Configure(options.JsonSerializerOptions));
 builder.Services.ConfigureHttpJsonOptions(options => JsonSerializationDefaults.Configure(options.SerializerOptions));
 builder.Services.AddProblemDetails();
@@ -62,6 +66,7 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserIdentityService, UserIdentityService>();
 builder.Services.AddScoped<IInstitutionRegistrationService, InstitutionRegistrationService>();
 builder.Services.AddScoped<IInstitutionProvisioningService, InstitutionProvisioningService>();
+builder.Services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
 builder.Services.AddScoped<IRoleResolutionService, RoleResolutionService>();
 builder.Services.AddScoped<IAuthorizationHandler, InstitutionRoleHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, PlatformAdminHandler>();

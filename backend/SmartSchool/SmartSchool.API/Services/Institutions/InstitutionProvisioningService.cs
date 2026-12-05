@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
@@ -49,6 +50,13 @@ public sealed class InstitutionProvisioningService(
         }
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        if (command.DateOfBirth is { } dateOfBirth && dateOfBirth > DateOnly.FromDateTime(utcNow))
+        {
+            return Result<ProvisionedInstitutionResult>.Failure(
+                "Date of birth cannot be in the future.",
+                ResultErrorKind.Validation);
+        }
+
         var institutionToday = RoleResolutionService.GetInstitutionToday(_timeProvider, timeZoneId);
 
         var ownsTransaction = dbContext.Database.IsRelational()
@@ -113,20 +121,40 @@ public sealed class InstitutionProvisioningService(
             ValidFrom = institutionToday
         });
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-
         IssuedVerificationToken? magicLink = null;
-        if (!user.IsActivated)
+        try
         {
-            magicLink = await verificationTokenService.IssueAsync(
-                user.Id,
-                VerificationTokenType.MagicLink,
-                cancellationToken);
-        }
+            await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (transaction is not null)
+            if (!user.IsActivated)
+            {
+                magicLink = await verificationTokenService.IssueAsync(
+                    user.Id,
+                    VerificationTokenType.MagicLink,
+                    cancellationToken);
+            }
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch (DbUpdateConcurrencyException)
         {
-            await transaction.CommitAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return Result<ProvisionedInstitutionResult>.Failure(
+                "A concurrent modification prevented provisioning the institution.",
+                ResultErrorKind.Conflict);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
+        {
+            dbContext.ChangeTracker.Clear();
+            return Result<ProvisionedInstitutionResult>.Failure(
+                "A concurrent provisioning request conflicted with existing user records.",
+                ResultErrorKind.Conflict);
         }
 
         roleResolutionService.EvictUserRoles(user.Id, institution.Id);

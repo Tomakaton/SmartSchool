@@ -1,4 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.DependencyInjection;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Users;
 using SmartSchool.API.Models.Enums;
@@ -75,5 +80,92 @@ public class JsonEnumSerializationTests
     public void EnumDeserialization_RejectsIntegersAndUnknownStrings(string rawJson)
     {
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Gender>(rawJson, _options));
+    }
+
+    [TestCase(typeof(InstitutionStatus?), "ACTIVE", InstitutionStatus.Active)]
+    [TestCase(typeof(InstitutionStatus?), "suspended", InstitutionStatus.Suspended)]
+    [TestCase(typeof(VerificationTokenType?), "MAGIC_LINK", VerificationTokenType.MagicLink)]
+    public async Task ModelBinder_BindsScreamingSnakeCaseQueryEnums(
+        Type targetType,
+        string rawQueryValue,
+        object expectedEnum)
+    {
+        var context = await BindQueryValueAsync(targetType, "status", rawQueryValue);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(context.ModelState.ErrorCount, Is.Zero);
+            Assert.That(context.Result.IsModelSet, Is.True);
+            Assert.That(context.Result.Model, Is.EqualTo(expectedEnum));
+        });
+    }
+
+    [Test]
+    public async Task ModelBinder_EmptyQueryValueForNullableEnum_BindsNull()
+    {
+        var context = await BindQueryValueAsync(typeof(InstitutionStatus?), "status", "");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(context.ModelState.ErrorCount, Is.Zero);
+            Assert.That(context.Result.IsModelSet, Is.True);
+            Assert.That(context.Result.Model, Is.Null);
+        });
+    }
+
+    [TestCase("0")]
+    [TestCase("99")]
+    [TestCase("BOGUS")]
+    public async Task ModelBinder_RejectsNumericAndUnknownQueryEnumValues(string rawQueryValue)
+    {
+        var context = await BindQueryValueAsync(typeof(InstitutionStatus?), "status", rawQueryValue);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(context.ModelState.IsValid, Is.False);
+            Assert.That(context.ModelState.ErrorCount, Is.GreaterThan(0));
+            Assert.That(context.Result.IsModelSet, Is.False);
+        });
+    }
+
+    private static async Task<DefaultModelBindingContext> BindQueryValueAsync(
+        Type modelType,
+        string key,
+        string value)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddControllers(options =>
+            options.ModelBinderProviders.Insert(0, new ScreamingSnakeEnumModelBinderProvider()));
+        using var provider = services.BuildServiceProvider();
+
+        var binderFactory = provider.GetRequiredService<IModelBinderFactory>();
+        var metadataProvider = provider.GetRequiredService<IModelMetadataProvider>();
+        var metadata = metadataProvider.GetMetadataForType(modelType);
+        var binder = binderFactory.CreateBinder(new ModelBinderFactoryContext
+        {
+            Metadata = metadata,
+            BindingInfo = new BindingInfo { BindingSource = BindingSource.Query },
+            CacheToken = metadata
+        });
+
+        var actionContext = new ActionContext { HttpContext = new DefaultHttpContext() };
+        var valueProvider = new QueryStringValueProvider(
+            BindingSource.Query,
+            new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+            {
+                [key] = value
+            }),
+            CultureInfo.InvariantCulture);
+
+        var bindingContext = DefaultModelBindingContext.CreateBindingContext(
+            actionContext,
+            valueProvider,
+            metadata,
+            new BindingInfo { BindingSource = BindingSource.Query },
+            key);
+
+        await binder.BindModelAsync(bindingContext);
+        return (DefaultModelBindingContext)bindingContext;
     }
 }
