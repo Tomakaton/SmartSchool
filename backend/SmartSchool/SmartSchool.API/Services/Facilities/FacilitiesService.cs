@@ -57,45 +57,17 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
                 ResultErrorKind.Conflict);
         }
 
-        var roomsToCreate = new List<Room>();
-        var seenRoomNumbers = new HashSet<string>(StringComparer.Ordinal);
-        if (request.Rooms is not null)
+        var roomsResult = BuildNewRooms(request.Rooms);
+        if (!roomsResult.Succeeded)
         {
-            foreach (var roomItem in request.Rooms)
-            {
-                var roomNumber = roomItem.RoomNumber.Trim();
-                if (string.IsNullOrEmpty(roomNumber))
-                {
-                    return Result<BuildingResponse>.Failure("Room number is required.", ResultErrorKind.Validation);
-                }
-
-                if (roomItem.Capacity <= 0)
-                {
-                    return Result<BuildingResponse>.Failure(
-                        "Room capacity must be greater than zero.",
-                        ResultErrorKind.Validation);
-                }
-
-                if (!seenRoomNumbers.Add(roomNumber))
-                {
-                    return Result<BuildingResponse>.Failure(
-                        $"Duplicate room number '{roomNumber}' in building request.",
-                        ResultErrorKind.Conflict);
-                }
-
-                roomsToCreate.Add(new Room
-                {
-                    RoomNumber = roomNumber,
-                    Capacity = roomItem.Capacity
-                });
-            }
+            return Result<BuildingResponse>.Failure(roomsResult.Error!, roomsResult.ErrorKind);
         }
 
         var building = new Building
         {
             InstitutionId = institutionId,
             Name = name,
-            Rooms = roomsToCreate
+            Rooms = roomsResult.Value!
         };
 
         dbContext.Buildings.Add(building);
@@ -269,17 +241,10 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
 
         foreach (var item in roomItems)
         {
-            var roomNumber = item.RoomNumber.Trim();
-            if (string.IsNullOrEmpty(roomNumber))
+            var fieldError = ValidateRoomFields(item.RoomNumber, item.Capacity, out var roomNumber);
+            if (fieldError is not null)
             {
-                return Result<RoomUpsertPlan>.Failure("Room number is required.", ResultErrorKind.Validation);
-            }
-
-            if (item.Capacity <= 0)
-            {
-                return Result<RoomUpsertPlan>.Failure(
-                    "Room capacity must be greater than zero.",
-                    ResultErrorKind.Validation);
+                return Result<RoomUpsertPlan>.Failure(fieldError.Error!, fieldError.ErrorKind);
             }
 
             if (item.Id is { } roomId)
@@ -340,6 +305,56 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
                 || inserts.Any(item => vacatedNumbers.Contains(item.RoomNumber)));
 
         return Result<RoomUpsertPlan>.Success(new RoomUpsertPlan(updates, inserts, requiresStagedRename));
+    }
+
+    private static Result<List<Room>> BuildNewRooms(IReadOnlyList<CreateRoomItemRequest>? roomItems)
+    {
+        var roomsToCreate = new List<Room>();
+        if (roomItems is null)
+        {
+            return Result<List<Room>>.Success(roomsToCreate);
+        }
+
+        var seenRoomNumbers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var roomItem in roomItems)
+        {
+            var fieldError = ValidateRoomFields(roomItem.RoomNumber, roomItem.Capacity, out var roomNumber);
+            if (fieldError is not null)
+            {
+                return Result<List<Room>>.Failure(fieldError.Error!, fieldError.ErrorKind);
+            }
+
+            if (!seenRoomNumbers.Add(roomNumber))
+            {
+                return Result<List<Room>>.Failure(
+                    $"Duplicate room number '{roomNumber}' in building request.",
+                    ResultErrorKind.Conflict);
+            }
+
+            roomsToCreate.Add(new Room
+            {
+                RoomNumber = roomNumber,
+                Capacity = roomItem.Capacity
+            });
+        }
+
+        return Result<List<Room>>.Success(roomsToCreate);
+    }
+
+    private static Result? ValidateRoomFields(string rawRoomNumber, int capacity, out string roomNumber)
+    {
+        roomNumber = rawRoomNumber.Trim();
+        if (string.IsNullOrEmpty(roomNumber))
+        {
+            return Result.Failure("Room number is required.", ResultErrorKind.Validation);
+        }
+
+        if (capacity <= 0)
+        {
+            return Result.Failure("Room capacity must be greater than zero.", ResultErrorKind.Validation);
+        }
+
+        return null;
     }
 
     private sealed record RoomUpsertPlan(
