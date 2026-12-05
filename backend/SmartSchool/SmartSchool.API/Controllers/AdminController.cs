@@ -15,7 +15,9 @@ namespace SmartSchool.API.Controllers;
 /// </summary>
 [Route("api/[controller]")]
 [Authorize(Policy = PolicyNames.PlatformAdmin)]
-public class AdminController(IAdminInstitutionService adminInstitutionService) : ApiControllerBase
+public class AdminController(
+    IAdminInstitutionService adminInstitutionService,
+    IAdminUserService adminUserService) : ApiControllerBase
 {
     /// <summary>Returns a paginated list of institutions, optionally filtered by status.</summary>
     [HttpGet("institutions")]
@@ -116,5 +118,37 @@ public class AdminController(IAdminInstitutionService adminInstitutionService) :
         }
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Searches the global user registry across email, first name, last name, and government ID.
+    /// </summary>
+    [HttpGet("users")]
+    public async Task<ActionResult<PagedResponse<AdminUserSummaryResponse>>> GetUsers(
+        [FromQuery] string? query = null,
+        [FromQuery, Range(PaginationDefaults.DefaultPage, int.MaxValue)] int page = PaginationDefaults.DefaultPage,
+        [FromQuery, Range(1, PaginationDefaults.MaxLimit)] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await adminUserService.GetUsersAsync(query, page, limit, cancellationToken);
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Lists every institution assignment (including historical and inactive) for a global user.
+    /// </summary>
+    [HttpGet("users/{userId:guid}/institutions")]
+    public async Task<ActionResult<AdminUserInstitutionsResponse>> GetUserInstitutions(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var result = await adminUserService.GetUserInstitutionsAsync(userId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
     }
 }
