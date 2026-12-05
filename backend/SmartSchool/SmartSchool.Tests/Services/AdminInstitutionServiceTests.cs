@@ -11,6 +11,7 @@ using SmartSchool.API.Services.Admin;
 using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Institutions;
 using SmartSchool.API.Services.Users;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -557,31 +558,4 @@ public class AdminInstitutionServiceTests
         Status = status,
         SubmittedAt = submittedAt
     };
-
-    private sealed class RecordingAuthEmailSender : IAuthEmailSender
-    {
-        public List<(string Email, string Token, DateTime ExpiresAt)> SentMagicLinks { get; } = [];
-
-        public Task SendMagicLinkAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default)
-        {
-            SentMagicLinks.Add((email, token, expiresAt));
-            return Task.CompletedTask;
-        }
-
-        public Task SendPasswordResetAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
-    }
-
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => utcNow;
-    }
 }

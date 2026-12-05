@@ -25,40 +25,15 @@ public sealed class InstitutionProvisioningService(
         ProvisionInstitutionCommand command,
         CancellationToken cancellationToken = default)
     {
-        var institutionName = command.InstitutionName.Trim();
-        var institutionType = command.InstitutionType.Trim();
-        var timeZoneId = command.TimeZoneId.Trim();
-        var adminEmail = command.AdminEmail.Trim().ToLowerInvariant();
-        var adminFirstName = command.AdminFirstName.Trim();
-        var adminLastName = command.AdminLastName.Trim();
-
-        if (string.IsNullOrEmpty(institutionName)
-            || string.IsNullOrEmpty(institutionType)
-            || string.IsNullOrEmpty(timeZoneId)
-            || string.IsNullOrEmpty(adminEmail)
-            || string.IsNullOrEmpty(adminFirstName)
-            || string.IsNullOrEmpty(adminLastName))
-        {
-            return Result<ProvisionedInstitutionResult>.Failure(
-                "All required institution and initial admin fields must be provided.");
-        }
-
-        if (!TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out _))
-        {
-            return Result<ProvisionedInstitutionResult>.Failure(
-                $"Unknown time zone '{timeZoneId}'.");
-        }
-
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        if (command.DateOfBirth is { } dateOfBirth && dateOfBirth > DateOnly.FromDateTime(utcNow))
+        var (normalized, validationError) = ValidateAndNormalize(command, utcNow);
+        if (validationError is not null)
         {
-            return Result<ProvisionedInstitutionResult>.Failure(
-                "Date of birth cannot be in the future.",
-                ResultErrorKind.Validation);
+            return validationError;
         }
 
-        var institutionToday = RoleResolutionService.GetInstitutionToday(_timeProvider, timeZoneId);
-
+        var input = normalized!;
+        var institutionToday = RoleResolutionService.GetInstitutionToday(_timeProvider, input.TimeZoneId);
         var ownsTransaction = dbContext.Database.IsRelational()
             && dbContext.Database.CurrentTransaction is null;
 
@@ -72,64 +47,23 @@ public sealed class InstitutionProvisioningService(
             ?? throw new InvalidOperationException(
                 $"Seeded active role '{RoleNames.InstitutionAdmin}' is missing.");
 
-        var user = await FindUserWithInfoByEmailAsync(adminEmail, cancellationToken);
-        if (user is null)
-        {
-            user = new User
-            {
-                Email = adminEmail,
-                PasswordHash = string.Empty,
-                IsActivated = false,
-                DateCreated = utcNow
-            };
-            dbContext.Users.Add(user);
-        }
-
-        if (user.UserInfo is null)
-        {
-            var profile = new UserInfo
-            {
-                UserId = user.Id,
-                User = user,
-                FirstName = adminFirstName,
-                LastName = adminLastName,
-                GovernmentId = NormalizeOptional(command.GovernmentId),
-                DateOfBirth = command.DateOfBirth,
-                Gender = command.Gender,
-                PhoneNumber = NormalizeOptional(command.PhoneNumber)
-            };
-            user.UserInfo = profile;
-            dbContext.UserInfos.Add(profile);
-        }
-
-        var institution = new Institution
-        {
-            Name = institutionName,
-            Type = institutionType,
-            Address = NormalizeOptional(command.Address),
-            TimeZoneId = timeZoneId,
-            Status = InstitutionStatus.Active,
-            DateCreated = utcNow
-        };
-        dbContext.Institutions.Add(institution);
-
-        dbContext.RoleAssignments.Add(new RoleAssignment
-        {
-            UserId = user.Id,
-            RoleId = institutionAdminRole.Id,
-            InstitutionId = institution.Id,
-            ValidFrom = institutionToday
-        });
+        var adminUser = await GetOrCreateAdminUserAsync(input, utcNow, cancellationToken);
+        var institution = CreateInstitutionWithAdminRole(
+            input,
+            adminUser,
+            institutionAdminRole.Id,
+            utcNow,
+            institutionToday);
 
         IssuedVerificationToken? magicLink = null;
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            if (!user.IsActivated)
+            if (!adminUser.IsActivated)
             {
                 magicLink = await verificationTokenService.IssueAsync(
-                    user.Id,
+                    adminUser.Id,
                     VerificationTokenType.MagicLink,
                     cancellationToken);
             }
@@ -157,12 +91,12 @@ public sealed class InstitutionProvisioningService(
                 ResultErrorKind.Conflict);
         }
 
-        roleResolutionService.EvictUserRoles(user.Id, institution.Id);
+        roleResolutionService.EvictUserRoles(adminUser.Id, institution.Id);
 
         if (magicLink is not null)
         {
             await emailSender.SendMagicLinkAsync(
-                user.Email,
+                adminUser.Email,
                 magicLink.RawToken,
                 magicLink.ExpiresAt,
                 cancellationToken);
@@ -172,20 +106,144 @@ public sealed class InstitutionProvisioningService(
             institution.Id,
             institution.Name,
             institution.Status,
-            user.Id));
+            adminUser.Id));
     }
 
-    private Task<User?> FindUserWithInfoByEmailAsync(string normalizedEmail, CancellationToken cancellationToken)
+    private static (NormalizedProvisioningInput? Input, Result<ProvisionedInstitutionResult>? Error) ValidateAndNormalize(
+        ProvisionInstitutionCommand command,
+        DateTime utcNow)
     {
-        var query = dbContext.Users.Include(user => user.UserInfo);
+        var institutionName = command.InstitutionName.Trim();
+        var institutionType = command.InstitutionType.Trim();
+        var timeZoneId = command.TimeZoneId.Trim();
+        var adminEmail = command.AdminEmail.Trim().ToLowerInvariant();
+        var adminFirstName = command.AdminFirstName.Trim();
+        var adminLastName = command.AdminLastName.Trim();
 
-        // PostgreSQL stores Email as citext, so direct equality uses IX_Users_Email case-insensitively.
-        // EF InMemory does not support citext, so unit tests fall back to ToLower().
-        return dbContext.Database.IsNpgsql()
-            ? query.FirstOrDefaultAsync(user => user.Email == normalizedEmail, cancellationToken)
-            : query.FirstOrDefaultAsync(user => user.Email.ToLower() == normalizedEmail, cancellationToken);
+        if (string.IsNullOrEmpty(institutionName)
+            || string.IsNullOrEmpty(institutionType)
+            || string.IsNullOrEmpty(timeZoneId)
+            || string.IsNullOrEmpty(adminEmail)
+            || string.IsNullOrEmpty(adminFirstName)
+            || string.IsNullOrEmpty(adminLastName))
+        {
+            return (null, Result<ProvisionedInstitutionResult>.Failure(
+                "All required institution and initial admin fields must be provided."));
+        }
+
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out _))
+        {
+            return (null, Result<ProvisionedInstitutionResult>.Failure(
+                $"Unknown time zone '{timeZoneId}'."));
+        }
+
+        if (command.DateOfBirth is { } dateOfBirth && dateOfBirth > DateOnly.FromDateTime(utcNow))
+        {
+            return (null, Result<ProvisionedInstitutionResult>.Failure(
+                "Date of birth cannot be in the future.",
+                ResultErrorKind.Validation));
+        }
+
+        var input = new NormalizedProvisioningInput(
+            institutionName,
+            institutionType,
+            NormalizeOptional(command.Address),
+            timeZoneId,
+            adminEmail,
+            adminFirstName,
+            adminLastName,
+            NormalizeOptional(command.GovernmentId),
+            command.DateOfBirth,
+            command.Gender,
+            NormalizeOptional(command.PhoneNumber));
+
+        return (input, null);
+    }
+
+    private async Task<User> GetOrCreateAdminUserAsync(
+        NormalizedProvisioningInput input,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        var adminUser = await dbContext.FindUserByEmailAsync(
+            input.AdminEmail,
+            includeUserInfo: true,
+            cancellationToken: cancellationToken);
+
+        if (adminUser is null)
+        {
+            adminUser = new User
+            {
+                Email = input.AdminEmail,
+                PasswordHash = string.Empty,
+                IsActivated = false,
+                DateCreated = utcNow
+            };
+            dbContext.Users.Add(adminUser);
+        }
+
+        if (adminUser.UserInfo is null)
+        {
+            var profile = new UserInfo
+            {
+                UserId = adminUser.Id,
+                User = adminUser,
+                FirstName = input.AdminFirstName,
+                LastName = input.AdminLastName,
+                GovernmentId = input.GovernmentId,
+                DateOfBirth = input.DateOfBirth,
+                Gender = input.Gender,
+                PhoneNumber = input.PhoneNumber
+            };
+            adminUser.UserInfo = profile;
+            dbContext.UserInfos.Add(profile);
+        }
+
+        return adminUser;
+    }
+
+    private Institution CreateInstitutionWithAdminRole(
+        NormalizedProvisioningInput input,
+        User adminUser,
+        long institutionAdminRoleId,
+        DateTime utcNow,
+        DateOnly institutionToday)
+    {
+        var institution = new Institution
+        {
+            Name = input.InstitutionName,
+            Type = input.InstitutionType,
+            Address = input.Address,
+            TimeZoneId = input.TimeZoneId,
+            Status = InstitutionStatus.Active,
+            DateCreated = utcNow
+        };
+        dbContext.Institutions.Add(institution);
+
+        dbContext.RoleAssignments.Add(new RoleAssignment
+        {
+            UserId = adminUser.Id,
+            RoleId = institutionAdminRoleId,
+            InstitutionId = institution.Id,
+            ValidFrom = institutionToday
+        });
+
+        return institution;
     }
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed record NormalizedProvisioningInput(
+        string InstitutionName,
+        string InstitutionType,
+        string? Address,
+        string TimeZoneId,
+        string AdminEmail,
+        string AdminFirstName,
+        string AdminLastName,
+        string? GovernmentId,
+        DateOnly? DateOfBirth,
+        Gender? Gender,
+        string? PhoneNumber);
 }

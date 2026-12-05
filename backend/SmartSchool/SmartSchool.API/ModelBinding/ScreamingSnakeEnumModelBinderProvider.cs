@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
-namespace SmartSchool.API.Contracts.Common;
+namespace SmartSchool.API.ModelBinding;
 
 /// <summary>
 /// Binds non-body enum parameters (query, route, form) strictly by their

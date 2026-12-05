@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmartSchool.API.Contracts.Admin;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
+using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services.Institutions;
 using SmartSchool.API.Services.Users;
@@ -24,15 +25,15 @@ public sealed class AdminInstitutionService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (status is { } filterStatus && !Enum.IsDefined(filterStatus))
-        {
-            return new PagedResponse<AdminInstitutionSummaryResponse>(0, []);
-        }
-
         var query = dbContext.Institutions.AsNoTracking();
-        if (status is { } validStatus)
+        if (status is { } requestedStatus)
         {
-            query = query.Where(institution => institution.Status == validStatus);
+            if (!Enum.IsDefined(requestedStatus))
+            {
+                return new PagedResponse<AdminInstitutionSummaryResponse>(0, []);
+            }
+
+            query = query.Where(institution => institution.Status == requestedStatus);
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -93,15 +94,15 @@ public sealed class AdminInstitutionService(
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (status is { } filterStatus && !Enum.IsDefined(filterStatus))
-        {
-            return new PagedResponse<AdminRegistrationRequestSummaryResponse>(0, []);
-        }
-
         var query = dbContext.InstitutionRegistrationRequests.AsNoTracking();
-        if (status is { } validStatus)
+        if (status is { } requestedStatus)
         {
-            query = query.Where(request => request.Status == validStatus);
+            if (!Enum.IsDefined(requestedStatus))
+            {
+                return new PagedResponse<AdminRegistrationRequestSummaryResponse>(0, []);
+            }
+
+            query = query.Where(registrationRequest => registrationRequest.Status == requestedStatus);
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -111,19 +112,19 @@ public sealed class AdminInstitutionService(
         }
 
         var items = await query
-            .OrderByDescending(request => request.SubmittedAt)
-            .ThenBy(request => request.Id)
+            .OrderByDescending(registrationRequest => registrationRequest.SubmittedAt)
+            .ThenBy(registrationRequest => registrationRequest.Id)
             .Skip(offset)
             .Take(normalizedLimit)
-            .Select(request => new AdminRegistrationRequestSummaryResponse(
-                request.Id,
-                request.InstitutionName,
-                request.InstitutionType,
-                request.ContactEmail,
-                request.ContactFirstName,
-                request.ContactLastName,
-                request.Status,
-                request.SubmittedAt))
+            .Select(registrationRequest => new AdminRegistrationRequestSummaryResponse(
+                registrationRequest.Id,
+                registrationRequest.InstitutionName,
+                registrationRequest.InstitutionType,
+                registrationRequest.ContactEmail,
+                registrationRequest.ContactFirstName,
+                registrationRequest.ContactLastName,
+                registrationRequest.Status,
+                registrationRequest.SubmittedAt))
             .ToListAsync(cancellationToken);
 
         return new PagedResponse<AdminRegistrationRequestSummaryResponse>(total, items);
@@ -141,32 +142,25 @@ public sealed class AdminInstitutionService(
             return Result.Failure("A valid review decision is required.", ResultErrorKind.Validation);
         }
 
-        var entity = await dbContext.InstitutionRegistrationRequests
-            .FirstOrDefaultAsync(r => r.Id == requestId, cancellationToken);
+        var registrationRequest = await dbContext.InstitutionRegistrationRequests
+            .FirstOrDefaultAsync(item => item.Id == requestId, cancellationToken);
 
-        if (entity is null)
+        if (registrationRequest is null)
         {
             return Result.Failure("Registration request was not found.", ResultErrorKind.NotFound);
         }
 
-        if (entity.Status != InstitutionRegistrationRequestStatus.Pending)
+        if (registrationRequest.Status != InstitutionRegistrationRequestStatus.Pending)
         {
             return Result.Failure(
                 "Registration request has already been reviewed.",
                 ResultErrorKind.Conflict);
         }
 
-        switch (decision)
+        var reasonValidationError = ValidateReviewReason(decision, request.RejectionReason);
+        if (reasonValidationError is not null)
         {
-            case RegistrationRequestDecision.Rejected when string.IsNullOrWhiteSpace(request.RejectionReason):
-                return Result.Failure(
-                    "A rejection reason is required when rejecting a registration request.",
-                    ResultErrorKind.Validation);
-
-            case RegistrationRequestDecision.Approved when !string.IsNullOrWhiteSpace(request.RejectionReason):
-                return Result.Failure(
-                    "Rejection reason must not be provided when approving a registration request.",
-                    ResultErrorKind.Validation);
+            return reasonValidationError;
         }
 
         var reviewerExists = await dbContext.Users
@@ -179,49 +173,119 @@ public sealed class AdminInstitutionService(
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
 
-        if (decision == RegistrationRequestDecision.Rejected)
+        return decision == RegistrationRequestDecision.Rejected
+            ? await RejectRegistrationRequestAsync(
+                registrationRequest,
+                reviewerUserId,
+                request.RejectionReason!.Trim(),
+                utcNow,
+                cancellationToken)
+            : await ApproveRegistrationRequestAsync(
+                registrationRequest,
+                reviewerUserId,
+                utcNow,
+                cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> UpdateInstitutionStatusAsync(
+        Guid institutionId,
+        UpdateInstitutionStatusRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Status is not { } targetStatus || !Enum.IsDefined(targetStatus))
         {
-            entity.Status = InstitutionRegistrationRequestStatus.Rejected;
-            entity.ReviewedAt = utcNow;
-            entity.ReviewedByUserId = reviewerUserId;
-            entity.RejectionReason = request.RejectionReason!.Trim();
-
-            try
-            {
-                await dbContext.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                dbContext.ChangeTracker.Clear();
-                return Result.Failure(
-                    "Registration request has already been reviewed.",
-                    ResultErrorKind.Conflict);
-            }
-
-            return Result.Success();
+            return Result.Failure("A valid institution status is required.", ResultErrorKind.Validation);
         }
 
-        entity.Status = InstitutionRegistrationRequestStatus.Approved;
-        entity.ReviewedAt = utcNow;
-        entity.ReviewedByUserId = reviewerUserId;
-        entity.RejectionReason = null;
+        var institution = await dbContext.Institutions
+            .FirstOrDefaultAsync(item => item.Id == institutionId, cancellationToken);
+
+        if (institution is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        institution.Status = targetStatus;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        roleResolutionService.EvictInstitution(institutionId);
+
+        return Result.Success();
+    }
+
+    private static Result? ValidateReviewReason(
+        RegistrationRequestDecision decision,
+        string? rejectionReason) =>
+        decision switch
+        {
+            RegistrationRequestDecision.Rejected when string.IsNullOrWhiteSpace(rejectionReason) =>
+                Result.Failure(
+                    "A rejection reason is required when rejecting a registration request.",
+                    ResultErrorKind.Validation),
+
+            RegistrationRequestDecision.Approved when !string.IsNullOrWhiteSpace(rejectionReason) =>
+                Result.Failure(
+                    "Rejection reason must not be provided when approving a registration request.",
+                    ResultErrorKind.Validation),
+
+            _ => null
+        };
+
+    private async Task<Result> RejectRegistrationRequestAsync(
+        InstitutionRegistrationRequest registrationRequest,
+        Guid reviewerUserId,
+        string rejectionReason,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        registrationRequest.Status = InstitutionRegistrationRequestStatus.Rejected;
+        registrationRequest.ReviewedAt = utcNow;
+        registrationRequest.ReviewedByUserId = reviewerUserId;
+        registrationRequest.RejectionReason = rejectionReason;
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            dbContext.ChangeTracker.Clear();
+            return Result.Failure(
+                "Registration request has already been reviewed.",
+                ResultErrorKind.Conflict);
+        }
+
+        return Result.Success();
+    }
+
+    private async Task<Result> ApproveRegistrationRequestAsync(
+        InstitutionRegistrationRequest registrationRequest,
+        Guid reviewerUserId,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        registrationRequest.Status = InstitutionRegistrationRequestStatus.Approved;
+        registrationRequest.ReviewedAt = utcNow;
+        registrationRequest.ReviewedByUserId = reviewerUserId;
+        registrationRequest.RejectionReason = null;
 
         Result<ProvisionedInstitutionResult> provisionResult;
         try
         {
             provisionResult = await provisioningService.ProvisionAsync(
                 new ProvisionInstitutionCommand(
-                    entity.InstitutionName,
-                    entity.InstitutionType,
-                    entity.Address,
-                    entity.TimeZoneId,
-                    entity.ContactEmail,
-                    entity.ContactFirstName,
-                    entity.ContactLastName,
-                    entity.GovernmentId,
-                    entity.DateOfBirth,
-                    entity.Gender,
-                    entity.PhoneNumber),
+                    registrationRequest.InstitutionName,
+                    registrationRequest.InstitutionType,
+                    registrationRequest.Address,
+                    registrationRequest.TimeZoneId,
+                    registrationRequest.ContactEmail,
+                    registrationRequest.ContactFirstName,
+                    registrationRequest.ContactLastName,
+                    registrationRequest.GovernmentId,
+                    registrationRequest.DateOfBirth,
+                    registrationRequest.Gender,
+                    registrationRequest.PhoneNumber),
                 cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
@@ -237,33 +301,6 @@ public sealed class AdminInstitutionService(
             dbContext.ChangeTracker.Clear();
             return Result.Failure(provisionResult.Error!, provisionResult.ErrorKind);
         }
-
-        return Result.Success();
-    }
-
-    /// <inheritdoc />
-    public async Task<Result> UpdateInstitutionStatusAsync(
-        Guid institutionId,
-        UpdateInstitutionStatusRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        if (request.Status is not { } targetStatus || !Enum.IsDefined(targetStatus))
-        {
-            return Result.Failure("A valid institution status is required.", ResultErrorKind.Validation);
-        }
-
-        var institution = await dbContext.Institutions
-            .FirstOrDefaultAsync(i => i.Id == institutionId, cancellationToken);
-
-        if (institution is null)
-        {
-            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
-        }
-
-        institution.Status = targetStatus;
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        roleResolutionService.EvictInstitution(institutionId);
 
         return Result.Success();
     }

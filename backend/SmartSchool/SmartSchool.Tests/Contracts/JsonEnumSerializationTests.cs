@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Users;
+using SmartSchool.API.ModelBinding;
 using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.Tests.Contracts;

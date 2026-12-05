@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Contracts.Admin;
 
@@ -10,3 +11,9 @@ public sealed record CreateInstitutionRequest(
     [param: Required, EmailAddress, MaxLength(256)] string AdminEmail,
     [param: Required, MaxLength(100)] string AdminFirstName,
     [param: Required, MaxLength(100)] string AdminLastName);
+
+public sealed record CreateInstitutionResponse(
+    Guid InstitutionId,
+    string Name,
+    InstitutionStatus Status,
+    Guid InitialAdminUserId);

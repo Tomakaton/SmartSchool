@@ -58,11 +58,11 @@ public class TokenService(
 
     // 512 bits of cryptographic entropy, base64url-encoded so the value is safe in JSON and headers.
     /// <inheritdoc />
-    public string CreateRefreshToken() =>
+    public string GenerateOpaqueToken() =>
         WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(64));
 
     // The raw token is only ever returned to the client; storage keeps this digest.
     /// <inheritdoc />
-    public string HashRefreshToken(string refreshToken) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
+    public string HashToken(string rawToken) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
 }

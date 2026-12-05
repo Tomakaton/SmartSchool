@@ -4,6 +4,7 @@ using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services.Institutions;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -173,10 +174,5 @@ public class InstitutionRegistrationServiceTests
             Assert.That(result.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
             Assert.That(count, Is.EqualTo(0));
         });
-    }
-
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

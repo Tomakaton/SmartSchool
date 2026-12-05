@@ -9,6 +9,7 @@ using SmartSchool.API.Options;
 using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Institutions;
 using SmartSchool.API.Services.Users;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -137,7 +138,7 @@ public class InstitutionProvisioningServiceTests
             Assert.That(_emailSender.SentMagicLinks[0].Email, Is.EqualTo("principal@taacademy.edu"));
             Assert.That(_emailSender.SentMagicLinks[0].ExpiresAt, Is.EqualTo(token.ExpiresAt));
             Assert.That(
-                _tokenService.HashRefreshToken(_emailSender.SentMagicLinks[0].Token),
+                _tokenService.HashToken(_emailSender.SentMagicLinks[0].Token),
                 Is.EqualTo(token.TokenHash));
         });
     }
@@ -288,32 +289,5 @@ public class InstitutionProvisioningServiceTests
                 "principal@taacademy.edu",
                 "Sarah",
                 "Cohen")));
-    }
-
-    private sealed class RecordingAuthEmailSender : IAuthEmailSender
-    {
-        public List<(string Email, string Token, DateTime ExpiresAt)> SentMagicLinks { get; } = [];
-
-        public Task SendMagicLinkAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default)
-        {
-            SentMagicLinks.Add((email, token, expiresAt));
-            return Task.CompletedTask;
-        }
-
-        public Task SendPasswordResetAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
-    }
-
-    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

@@ -15,12 +15,13 @@ public interface ITokenService
     AccessTokenResult CreateAccessToken(User user);
 
     /// <summary>
-    /// Creates a cryptographically random refresh token to hand back to the client.
+    /// Creates a cryptographically random opaque token (used for refresh, magic-link, and
+    /// password-reset tokens) to hand back to the client.
     /// </summary>
-    string CreateRefreshToken();
+    string GenerateOpaqueToken();
 
     /// <summary>
-    /// Returns the hash that is persisted in place of the raw refresh token.
+    /// Returns the SHA-256 hex digest persisted in place of the raw token.
     /// </summary>
-    string HashRefreshToken(string refreshToken);
+    string HashToken(string rawToken);
 }

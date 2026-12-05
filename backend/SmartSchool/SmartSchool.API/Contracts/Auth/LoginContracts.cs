@@ -11,15 +11,3 @@ public sealed record LoginResponse(
     DateTime AccessTokenExpiresAt,
     string RefreshToken,
     DateTime RefreshTokenExpiresAt);
-
-public sealed record RefreshTokenRequest(
-    [param: Required] string RefreshToken);
-
-public sealed record RefreshTokenResponse(
-    string AccessToken,
-    DateTime AccessTokenExpiresAt,
-    string RefreshToken,
-    DateTime RefreshTokenExpiresAt);
-
-public sealed record LogoutRequest(
-    [param: Required] string RefreshToken);

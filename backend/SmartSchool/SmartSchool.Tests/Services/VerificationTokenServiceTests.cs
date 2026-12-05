@@ -5,6 +5,7 @@ using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Options;
 using SmartSchool.API.Services.Auth;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -57,7 +58,7 @@ public class VerificationTokenServiceTests
             Assert.That(issued.ExpiresAt, Is.EqualTo(FixedUtcNow.UtcDateTime.AddHours(expectedHours)));
             Assert.That(stored.UserId, Is.EqualTo(user.Id));
             Assert.That(stored.TokenType, Is.EqualTo(tokenType));
-            Assert.That(stored.TokenHash, Is.EqualTo(_tokenService.HashRefreshToken(issued.RawToken)));
+            Assert.That(stored.TokenHash, Is.EqualTo(_tokenService.HashToken(issued.RawToken)));
             Assert.That(stored.TokenHash, Is.Not.EqualTo(issued.RawToken));
             Assert.That(stored.CreatedAt, Is.EqualTo(FixedUtcNow.UtcDateTime));
             Assert.That(stored.ExpiresAt, Is.EqualTo(issued.ExpiresAt));
@@ -79,13 +80,13 @@ public class VerificationTokenServiceTests
         var secondMagicLink = await _service.IssueAsync(user.Id, VerificationTokenType.MagicLink);
 
         var firstMagicEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(firstMagicLink.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(firstMagicLink.RawToken));
         var secondMagicEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(secondMagicLink.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(secondMagicLink.RawToken));
         var resetEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(passwordReset.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(passwordReset.RawToken));
         var otherUserEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(otherUserMagicLink.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(otherUserMagicLink.RawToken));
 
         Assert.Multiple(() =>
         {
@@ -109,8 +110,4 @@ public class VerificationTokenServiceTests
         return user;
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

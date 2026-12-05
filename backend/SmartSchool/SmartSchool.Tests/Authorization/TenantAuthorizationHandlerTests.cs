@@ -9,6 +9,7 @@ using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services.Users;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Authorization;
 
@@ -217,8 +218,4 @@ public class TenantAuthorizationHandlerTests
         await _dbContext.SaveChangesAsync();
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

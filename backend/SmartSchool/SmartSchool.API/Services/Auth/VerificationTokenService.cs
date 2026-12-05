@@ -42,8 +42,8 @@ public sealed class VerificationTokenService(
             openToken.RevokedAt = now;
         }
 
-        var rawToken = tokenService.CreateRefreshToken();
-        var tokenHash = tokenService.HashRefreshToken(rawToken);
+        var rawToken = tokenService.GenerateOpaqueToken();
+        var tokenHash = tokenService.HashToken(rawToken);
 
         dbContext.VerificationTokens.Add(new VerificationToken
         {

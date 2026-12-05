@@ -9,37 +9,27 @@ public sealed class LoggingAuthEmailSender(
         string email,
         string token,
         DateTime expiresAt,
-        CancellationToken cancellationToken = default)
-    {
-        if (environment.IsDevelopment())
-        {
-            logger.LogInformation(
-                "Development magic-link token for {Email} (expires {ExpiresAt:O}): {Token}",
-                email,
-                expiresAt,
-                token);
-        }
-        else
-        {
-            logger.LogWarning(
-                "Email delivery is not configured; magic-link token for {Email} (expires {ExpiresAt:O}) was not dispatched.",
-                email,
-                expiresAt);
-        }
-
-        return Task.CompletedTask;
-    }
+        CancellationToken cancellationToken = default) =>
+        LogTokenDispatch("magic-link", email, token, expiresAt);
 
     public Task SendPasswordResetAsync(
         string email,
         string token,
         DateTime expiresAt,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LogTokenDispatch("password-reset", email, token, expiresAt);
+
+    private Task LogTokenDispatch(
+        string tokenKind,
+        string email,
+        string token,
+        DateTime expiresAt)
     {
         if (environment.IsDevelopment())
         {
             logger.LogInformation(
-                "Development password-reset token for {Email} (expires {ExpiresAt:O}): {Token}",
+                "Development {TokenKind} token for {Email} (expires {ExpiresAt:O}): {Token}",
+                tokenKind,
                 email,
                 expiresAt,
                 token);
@@ -47,7 +37,8 @@ public sealed class LoggingAuthEmailSender(
         else
         {
             logger.LogWarning(
-                "Email delivery is not configured; password-reset token for {Email} (expires {ExpiresAt:O}) was not dispatched.",
+                "Email delivery is not configured; {TokenKind} token for {Email} (expires {ExpiresAt:O}) was not dispatched.",
+                tokenKind,
                 email,
                 expiresAt);
         }

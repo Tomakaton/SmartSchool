@@ -1,6 +1,5 @@
-using System.ComponentModel.DataAnnotations;
-using System.Reflection;
 using SmartSchool.API.Contracts.Auth;
+using static SmartSchool.Tests.TestHelpers.RecordValidationHelper;
 
 namespace SmartSchool.Tests.Contracts;
 
@@ -222,43 +221,5 @@ public class AuthRequestValidationTests
         AssertInvalid(
             new ResetPasswordRequest("reset-token", password),
             nameof(ResetPasswordRequest.NewPassword));
-    }
-
-    // For record types MVC reads validation metadata from the constructor parameters, not the
-    // generated properties, so Validator.TryValidateObject (which only inspects properties) does
-    // not apply here. Emulate MVC by validating each constructor parameter's value against the
-    // attributes declared on that parameter.
-    private static IReadOnlyList<ValidationResult> Validate(object request)
-    {
-        var results = new List<ValidationResult>();
-        var requestType = request.GetType();
-
-        foreach (var parameter in requestType.GetConstructors().Single().GetParameters())
-        {
-            var property = requestType.GetProperty(parameter.Name!);
-            Assert.That(property, Is.Not.Null, $"Expected a property named '{parameter.Name}'.");
-
-            var validationContext = new ValidationContext(request)
-            {
-                MemberName = parameter.Name
-            };
-
-            Validator.TryValidateValue(
-                property!.GetValue(request),
-                validationContext,
-                results,
-                parameter.GetCustomAttributes<ValidationAttribute>());
-        }
-
-        return results;
-    }
-
-    private static void AssertInvalid(object request, string expectedMemberName)
-    {
-        var invalidMembers = Validate(request)
-            .SelectMany(result => result.MemberNames)
-            .ToList();
-
-        Assert.That(invalidMembers, Does.Contain(expectedMemberName));
     }
 }

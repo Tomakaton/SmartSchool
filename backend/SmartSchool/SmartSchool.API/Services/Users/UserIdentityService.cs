@@ -67,7 +67,10 @@ public sealed class UserIdentityService(
         }
 
         IReadOnlyList<UserInstitutionRoleResponse> roles = targetMemberships
-            .Select(m => new UserInstitutionRoleResponse(m.Role, m.InstitutionName, m.InstitutionId))
+            .Select(membership => new UserInstitutionRoleResponse(
+                membership.Role,
+                membership.InstitutionName,
+                membership.InstitutionId))
             .ToList();
 
         return Result<IReadOnlyList<UserInstitutionRoleResponse>>.Success(roles);
@@ -120,11 +123,11 @@ public sealed class UserIdentityService(
     {
         var callerMemberships = await GetActiveInstitutionMembershipsAsync(callerUserId, cancellationToken);
         var managedInstitutionIds = callerMemberships
-            .Where(m => m.Role is RoleNames.InstitutionManager or RoleNames.InstitutionAdmin)
-            .Select(m => m.InstitutionId)
+            .Where(membership => membership.Role is RoleNames.InstitutionManager or RoleNames.InstitutionAdmin)
+            .Select(membership => membership.InstitutionId)
             .ToHashSet();
 
-        return targetMemberships.Any(m => managedInstitutionIds.Contains(m.InstitutionId));
+        return targetMemberships.Any(membership => managedInstitutionIds.Contains(membership.InstitutionId));
     }
 
     private async Task<IReadOnlyList<MyInstitutionMembership>> GetActiveInstitutionMembershipsAsync(

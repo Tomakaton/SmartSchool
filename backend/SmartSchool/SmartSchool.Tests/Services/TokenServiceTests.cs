@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
 using SmartSchool.API.Services.Auth;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -151,9 +152,9 @@ public class TokenServiceTests
     }
 
     [Test]
-    public void CreateRefreshToken_ReturnsUrlSafeBase64Encoded64Bytes()
+    public void GenerateOpaqueToken_ReturnsUrlSafeBase64Encoded64Bytes()
     {
-        var token = _tokenService.CreateRefreshToken();
+        var token = _tokenService.GenerateOpaqueToken();
 
         var bytes = WebEncoders.Base64UrlDecode(token);
 
@@ -167,22 +168,22 @@ public class TokenServiceTests
     }
 
     [Test]
-    public void CreateRefreshToken_ReturnsUniqueValues()
+    public void GenerateOpaqueToken_ReturnsUniqueValues()
     {
         var tokens = Enumerable.Range(0, 100)
-            .Select(_ => _tokenService.CreateRefreshToken())
+            .Select(_ => _tokenService.GenerateOpaqueToken())
             .ToHashSet();
 
         Assert.That(tokens, Has.Count.EqualTo(100));
     }
 
     [Test]
-    public void HashRefreshToken_ReturnsUppercaseSha256HexDigest()
+    public void HashToken_ReturnsUppercaseSha256HexDigest()
     {
         const string refreshToken = "abc";
         const string expected = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
 
-        var hash = _tokenService.HashRefreshToken(refreshToken);
+        var hash = _tokenService.HashToken(refreshToken);
 
         Assert.Multiple(() =>
         {
@@ -193,11 +194,11 @@ public class TokenServiceTests
     }
 
     [Test]
-    public void HashRefreshToken_IsDeterministicAndInputSensitive()
+    public void HashToken_IsDeterministicAndInputSensitive()
     {
-        var first = _tokenService.HashRefreshToken("first-token");
-        var second = _tokenService.HashRefreshToken("first-token");
-        var other = _tokenService.HashRefreshToken("second-token");
+        var first = _tokenService.HashToken("first-token");
+        var second = _tokenService.HashToken("first-token");
+        var other = _tokenService.HashToken("second-token");
 
         Assert.Multiple(() =>
         {
@@ -231,8 +232,4 @@ public class TokenServiceTests
             .Where(claim => claim.Type is ClaimTypes.Role or "role")
             .Select(claim => claim.Value);
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

@@ -32,10 +32,10 @@ public class AuthService(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await FindUserByEmailAsync(
+        var user = await dbContext.FindUserByEmailAsync(
             request.Identifier,
             asNoTracking: false,
-            cancellationToken);
+            cancellationToken: cancellationToken);
 
         if (user is null)
         {
@@ -105,7 +105,7 @@ public class AuthService(
         RefreshTokenRequest request,
         CancellationToken cancellationToken = default)
     {
-        var tokenHash = tokenService.HashRefreshToken(request.RefreshToken);
+        var tokenHash = tokenService.HashToken(request.RefreshToken);
 
         var storedToken = await dbContext.RefreshTokens
             .Include(refreshToken => refreshToken.User)
@@ -131,8 +131,10 @@ public class AuthService(
                 ResultErrorKind.Unauthorized);
         }
 
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
         if (storedToken.RevokedAt is not null
-            || storedToken.ExpiresAt <= DateTime.UtcNow
+            || storedToken.ExpiresAt <= now
             || !storedToken.User.IsActivated)
         {
             return Result<RefreshTokenResponse>.Failure(
@@ -145,7 +147,7 @@ public class AuthService(
         var refreshToken = CreateRefreshToken(user, storedToken.FamilyId);
 
         // Single-use rotation: revoke the token that was presented and link it to its replacement.
-        storedToken.RevokedAt = DateTime.UtcNow;
+        storedToken.RevokedAt = now;
         storedToken.ReplacedByToken = refreshToken.Entity;
 
         dbContext.RefreshTokens.Add(refreshToken.Entity);
@@ -174,7 +176,7 @@ public class AuthService(
         LogoutRequest request,
         CancellationToken cancellationToken = default)
     {
-        var tokenHash = tokenService.HashRefreshToken(request.RefreshToken);
+        var tokenHash = tokenService.HashToken(request.RefreshToken);
 
         var familyId = await dbContext.RefreshTokens
             .AsNoTracking()
@@ -232,69 +234,26 @@ public class AuthService(
     }
 
     /// <inheritdoc />
-    public async Task<Result> ConsumeMagicLinkAsync(
+    public Task<Result> ConsumeMagicLinkAsync(
         ConsumeMagicLinkRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var tokenHash = tokenService.HashRefreshToken(request.Token);
-        var verificationToken = await dbContext.VerificationTokens
-            .Include(token => token.User)
-            .FirstOrDefaultAsync(
-                token => token.TokenHash == tokenHash && token.TokenType == VerificationTokenType.MagicLink,
-                cancellationToken);
-        
-        
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-
-        if (verificationToken is null
-            || verificationToken.UsedAt is not null
-            || verificationToken.RevokedAt is not null
-            || verificationToken.ExpiresAt <= now
-            || verificationToken.User.IsActivated)
-        {
-            return Result.Failure(
-                "Invalid or expired verification token.",
-                ResultErrorKind.BadRequest);
-        }
-
-        var user = verificationToken.User;
-        user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
-        user.IsActivated = true;
-        user.RotateSecurityStamp();
-        verificationToken.UsedAt = now;
-
-        await RevokeOtherVerificationTokensAsync(
-            user.Id,
-            verificationToken.Id,
-            tokenTypeFilter: null,
-            now,
+        CancellationToken cancellationToken = default) =>
+        ConsumeVerificationTokenAsync(
+            request.Token,
+            VerificationTokenType.MagicLink,
+            requireActivated: false,
+            revokeTypeFilter: null,
+            request.NewPassword,
             cancellationToken);
-        await RevokeActiveRefreshTokensAsync(user.Id, now, cancellationToken);
-
-        try
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Result.Failure(
-                "Invalid or expired verification token.",
-                ResultErrorKind.BadRequest);
-        }
-
-        return Result.Success();
-    }
 
     /// <inheritdoc />
     public async Task ForgotPasswordAsync(
         ForgotPasswordRequest request,
         CancellationToken cancellationToken = default)
     {
-        var user = await FindUserByEmailAsync(
+        var user = await dbContext.FindUserByEmailAsync(
             request.Identifier,
             asNoTracking: true,
-            cancellationToken);
+            cancellationToken: cancellationToken);
 
         if (user is null || !user.IsActivated)
         {
@@ -314,15 +273,30 @@ public class AuthService(
     }
 
     /// <inheritdoc />
-    public async Task<Result> ResetPasswordAsync(
+    public Task<Result> ResetPasswordAsync(
         ResetPasswordRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ConsumeVerificationTokenAsync(
+            request.Token,
+            VerificationTokenType.PasswordReset,
+            requireActivated: true,
+            revokeTypeFilter: VerificationTokenType.PasswordReset,
+            request.NewPassword,
+            cancellationToken);
+
+    private async Task<Result> ConsumeVerificationTokenAsync(
+        string rawToken,
+        VerificationTokenType expectedType,
+        bool requireActivated,
+        VerificationTokenType? revokeTypeFilter,
+        string newPassword,
+        CancellationToken cancellationToken)
     {
-        var tokenHash = tokenService.HashRefreshToken(request.Token);
+        var tokenHash = tokenService.HashToken(rawToken);
         var verificationToken = await dbContext.VerificationTokens
             .Include(token => token.User)
             .FirstOrDefaultAsync(
-                token => token.TokenHash == tokenHash && token.TokenType == VerificationTokenType.PasswordReset,
+                token => token.TokenHash == tokenHash && token.TokenType == expectedType,
                 cancellationToken);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -331,7 +305,7 @@ public class AuthService(
             || verificationToken.UsedAt is not null
             || verificationToken.RevokedAt is not null
             || verificationToken.ExpiresAt <= now
-            || !verificationToken.User.IsActivated)
+            || verificationToken.User.IsActivated != requireActivated)
         {
             return Result.Failure(
                 "Invalid or expired verification token.",
@@ -339,14 +313,15 @@ public class AuthService(
         }
 
         var user = verificationToken.User;
-        user.PasswordHash = passwordHasher.HashPassword(user, request.NewPassword);
+        user.PasswordHash = passwordHasher.HashPassword(user, newPassword);
+        user.IsActivated = true;
         user.RotateSecurityStamp();
         verificationToken.UsedAt = now;
 
         await RevokeOtherVerificationTokensAsync(
             user.Id,
             verificationToken.Id,
-            VerificationTokenType.PasswordReset,
+            revokeTypeFilter,
             now,
             cancellationToken);
         await RevokeActiveRefreshTokensAsync(user.Id, now, cancellationToken);
@@ -363,21 +338,6 @@ public class AuthService(
         }
 
         return Result.Success();
-    }
-
-    private Task<User?> FindUserByEmailAsync(
-        string identifier,
-        bool asNoTracking,
-        CancellationToken cancellationToken)
-    {
-        var email = identifier.Trim().ToLowerInvariant();
-        var query = asNoTracking ? dbContext.Users.AsNoTracking() : dbContext.Users.AsQueryable();
-
-        // PostgreSQL stores Email as citext, so direct equality uses IX_Users_Email case-insensitively.
-        // EF InMemory does not support citext, so unit tests fall back to ToLower().
-        return dbContext.Database.IsNpgsql()
-            ? query.FirstOrDefaultAsync(user => user.Email == email, cancellationToken)
-            : query.FirstOrDefaultAsync(user => user.Email.ToLower() == email, cancellationToken);
     }
 
     private async Task RevokeActiveRefreshTokensAsync(
@@ -432,7 +392,7 @@ public class AuthService(
                 return;
             }
 
-            var revokedAt = DateTime.UtcNow;
+            var revokedAt = _timeProvider.GetUtcNow().UtcDateTime;
 
             foreach (var familyToken in activeFamilyTokens)
             {
@@ -458,15 +418,16 @@ public class AuthService(
 
     private IssuedRefreshToken CreateRefreshToken(User user, Guid? familyId = null)
     {
-        var token = tokenService.CreateRefreshToken();
+        var token = tokenService.GenerateOpaqueToken();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         var entity = new RefreshToken
         {
             UserId = user.Id,
             FamilyId = familyId ?? Guid.NewGuid(),
-            TokenHash = tokenService.HashRefreshToken(token),
-            CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(_jwtSettings.RefreshTokenExpiryDays)
+            TokenHash = tokenService.HashToken(token),
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(_jwtSettings.RefreshTokenExpiryDays)
         };
 
         return new IssuedRefreshToken(entity, token);

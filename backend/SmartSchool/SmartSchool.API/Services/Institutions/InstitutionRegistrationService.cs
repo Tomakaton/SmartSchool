@@ -52,7 +52,7 @@ public sealed class InstitutionRegistrationService(
                 ResultErrorKind.Validation);
         }
 
-        var entity = new InstitutionRegistrationRequest
+        var registrationRequest = new InstitutionRegistrationRequest
         {
             InstitutionName = institutionName,
             InstitutionType = institutionType,
@@ -69,21 +69,21 @@ public sealed class InstitutionRegistrationService(
             SubmittedAt = utcNow
         };
 
-        dbContext.InstitutionRegistrationRequests.Add(entity);
+        dbContext.InstitutionRegistrationRequests.Add(registrationRequest);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return Result<InstitutionRegistrationRequestResponse>.Success(
             new InstitutionRegistrationRequestResponse(
-                entity.Id,
-                entity.InstitutionName,
-                entity.InstitutionType,
-                entity.Address,
-                entity.TimeZoneId,
-                entity.ContactEmail,
-                entity.ContactFirstName,
-                entity.ContactLastName,
-                entity.Status,
-                entity.SubmittedAt));
+                registrationRequest.Id,
+                registrationRequest.InstitutionName,
+                registrationRequest.InstitutionType,
+                registrationRequest.Address,
+                registrationRequest.TimeZoneId,
+                registrationRequest.ContactEmail,
+                registrationRequest.ContactFirstName,
+                registrationRequest.ContactLastName,
+                registrationRequest.Status,
+                registrationRequest.SubmittedAt));
     }
 
     private static string? NormalizeOptional(string? value) =>
