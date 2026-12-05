@@ -22,4 +22,22 @@ public interface IAcademicCalendarService
         long academicYearId,
         UpdateAcademicYearRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<TermResponse>>> GetTermsAsync(
+        Guid institutionId,
+        long academicYearId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<TermResponse>> CreateTermAsync(
+        Guid institutionId,
+        long academicYearId,
+        CreateTermRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> UpdateTermAsync(
+        Guid institutionId,
+        long academicYearId,
+        long termId,
+        UpdateTermRequest request,
+        CancellationToken cancellationToken = default);
 }

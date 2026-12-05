@@ -58,4 +58,67 @@ public class AcademicYearsController(IAcademicCalendarService academicCalendarSe
 
         return NoContent();
     }
+
+    /// <summary>Lists all terms belonging to the specified academic year.</summary>
+    [HttpGet("{academicYearId:long}/terms")]
+    public async Task<ActionResult<IReadOnlyList<TermResponse>>> GetTerms(
+        Guid institutionId,
+        long academicYearId,
+        CancellationToken cancellationToken)
+    {
+        var result = await academicCalendarService.GetTermsAsync(institutionId, academicYearId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Creates a new term within the specified academic year.</summary>
+    [HttpPost("{academicYearId:long}/terms")]
+    public async Task<ActionResult<TermResponse>> CreateTerm(
+        Guid institutionId,
+        long academicYearId,
+        CreateTermRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await academicCalendarService.CreateTermAsync(
+            institutionId,
+            academicYearId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
+    }
+
+    /// <summary>Updates a term's name, date boundaries, or active flag.</summary>
+    [HttpPut("{academicYearId:long}/terms/{termId:long}")]
+    public async Task<ActionResult> UpdateTerm(
+        Guid institutionId,
+        long academicYearId,
+        long termId,
+        UpdateTermRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await academicCalendarService.UpdateTermAsync(
+            institutionId,
+            academicYearId,
+            termId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
 }
