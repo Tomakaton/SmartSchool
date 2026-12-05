@@ -2,7 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Auth;
+using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.API.Controllers;
 

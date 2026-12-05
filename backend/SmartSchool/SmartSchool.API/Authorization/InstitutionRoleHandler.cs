@@ -1,7 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.API.Authorization;
 

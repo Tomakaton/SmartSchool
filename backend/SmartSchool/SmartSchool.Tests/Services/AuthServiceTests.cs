@@ -7,8 +7,10 @@ using SmartSchool.API.Contracts.Auth;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Options;
-using SmartSchool.API.Services;
+using SmartSchool.API.Services.Auth;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -88,7 +90,7 @@ public class AuthServiceTests
         {
             Assert.That(storedToken.UserId, Is.EqualTo(user.Id));
             Assert.That(storedToken.FamilyId, Is.Not.EqualTo(Guid.Empty));
-            Assert.That(storedToken.TokenHash, Is.EqualTo(_tokenService.HashRefreshToken(response.RefreshToken)));
+            Assert.That(storedToken.TokenHash, Is.EqualTo(_tokenService.HashToken(response.RefreshToken)));
             Assert.That(storedToken.TokenHash, Is.Not.EqualTo(response.RefreshToken));
             Assert.That(storedToken.RevokedAt, Is.Null);
             Assert.That(storedToken.CreatedAt, Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
@@ -208,7 +210,7 @@ public class AuthServiceTests
             Assert.That(persistedNew.FamilyId, Is.EqualTo(persistedOld.FamilyId));
             Assert.That(persistedNew.RevokedAt, Is.Null);
             Assert.That(persistedNew.TokenHash,
-                Is.EqualTo(_tokenService.HashRefreshToken(response.RefreshToken)));
+                Is.EqualTo(_tokenService.HashToken(response.RefreshToken)));
             Assert.That(persistedNew.ExpiresAt,
                 Is.EqualTo(DateTime.UtcNow.AddDays(7)).Within(TimeSpan.FromMinutes(1)));
         });
@@ -233,8 +235,8 @@ public class AuthServiceTests
         var replayResult = await _authService.RefreshTokenAsync(
             new RefreshTokenRequest(firstLogin.Value.RefreshToken));
 
-        var latestFirstFamilyHash = _tokenService.HashRefreshToken(secondRotated.Value!.RefreshToken);
-        var secondSessionHash = _tokenService.HashRefreshToken(secondLogin.Value!.RefreshToken);
+        var latestFirstFamilyHash = _tokenService.HashToken(secondRotated.Value!.RefreshToken);
+        var secondSessionHash = _tokenService.HashToken(secondLogin.Value!.RefreshToken);
 
         var latestFirstFamilyToken = await _dbContext.RefreshTokens
             .SingleAsync(token => token.TokenHash == latestFirstFamilyHash);
@@ -272,7 +274,7 @@ public class AuthServiceTests
         conflictContext.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
-            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenHash = _tokenService.HashToken(rawToken),
             CreatedAt = DateTime.UtcNow,
             ExpiresAt = DateTime.UtcNow.AddDays(1)
         });
@@ -320,7 +322,7 @@ public class AuthServiceTests
         await AddRefreshTokenAsync(user, rawToken, DateTime.UtcNow.AddDays(1));
 
         var result = await _authService.RefreshTokenAsync(
-            new RefreshTokenRequest(_tokenService.HashRefreshToken(rawToken)));
+            new RefreshTokenRequest(_tokenService.HashToken(rawToken)));
 
         Assert.That(result.Succeeded, Is.False);
     }
@@ -553,9 +555,9 @@ public class AuthServiceTests
         await _authService.LogoutAsync(new LogoutRequest(firstLogin.Value!.RefreshToken));
 
         var firstSessionToken = await _dbContext.RefreshTokens.SingleAsync(
-            token => token.TokenHash == _tokenService.HashRefreshToken(firstLogin.Value.RefreshToken));
+            token => token.TokenHash == _tokenService.HashToken(firstLogin.Value.RefreshToken));
         var secondSessionToken = await _dbContext.RefreshTokens.SingleAsync(
-            token => token.TokenHash == _tokenService.HashRefreshToken(secondLogin.Value!.RefreshToken));
+            token => token.TokenHash == _tokenService.HashToken(secondLogin.Value!.RefreshToken));
         var storedUser = await _dbContext.Users.SingleAsync(stored => stored.Id == user.Id);
 
         Assert.Multiple(() =>
@@ -579,7 +581,7 @@ public class AuthServiceTests
         await _authService.LogoutAsync(new LogoutRequest(loginResult.Value.RefreshToken));
 
         var latestToken = await _dbContext.RefreshTokens.SingleAsync(
-            token => token.TokenHash == _tokenService.HashRefreshToken(refreshResult.Value!.RefreshToken));
+            token => token.TokenHash == _tokenService.HashToken(refreshResult.Value!.RefreshToken));
 
         Assert.That(latestToken.RevokedAt, Is.Not.Null);
     }
@@ -641,9 +643,9 @@ public class AuthServiceTests
 
         var storedUser = await _dbContext.Users.SingleAsync(u => u.Id == user.Id);
         var consumedEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(validMagicToken.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(validMagicToken.RawToken));
         var resetEntity = await _dbContext.VerificationTokens.SingleAsync(
-            t => t.TokenHash == _tokenService.HashRefreshToken(activeResetToken.RawToken));
+            t => t.TokenHash == _tokenService.HashToken(activeResetToken.RawToken));
         var storedOldMagic = await _dbContext.VerificationTokens.SingleAsync(t => t.Id == otherMagicToken.Id);
         var storedRefresh = await _dbContext.RefreshTokens.SingleAsync(t => t.Id == activeRefreshToken.Id);
         var loginResult = await _authService.LoginAsync(
@@ -744,7 +746,7 @@ public class AuthServiceTests
         conflictContext.VerificationTokens.Add(new VerificationToken
         {
             UserId = user.Id,
-            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenHash = _tokenService.HashToken(rawToken),
             TokenType = VerificationTokenType.MagicLink,
             CreatedAt = DateTime.UtcNow,
             ExpiresAt = DateTime.UtcNow.AddHours(24)
@@ -786,7 +788,7 @@ public class AuthServiceTests
             Assert.That(storedToken.UserId, Is.EqualTo(user.Id));
             Assert.That(storedToken.TokenType, Is.EqualTo(VerificationTokenType.PasswordReset));
             Assert.That(storedToken.TokenHash,
-                Is.EqualTo(_tokenService.HashRefreshToken(_emailSender.SentPasswordResets[0].Token)));
+                Is.EqualTo(_tokenService.HashToken(_emailSender.SentPasswordResets[0].Token)));
         });
     }
 
@@ -931,7 +933,7 @@ public class AuthServiceTests
         conflictContext.VerificationTokens.Add(new VerificationToken
         {
             UserId = user.Id,
-            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenHash = _tokenService.HashToken(rawToken),
             TokenType = VerificationTokenType.PasswordReset,
             CreatedAt = DateTime.UtcNow,
             ExpiresAt = DateTime.UtcNow.AddHours(1)
@@ -1028,7 +1030,7 @@ public class AuthServiceTests
         var entity = new VerificationToken
         {
             UserId = user.Id,
-            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenHash = _tokenService.HashToken(rawToken),
             TokenType = tokenType,
             CreatedAt = createdAt < DateTime.UtcNow ? createdAt : DateTime.UtcNow.AddMinutes(-1),
             ExpiresAt = expiresAt,
@@ -1049,7 +1051,7 @@ public class AuthServiceTests
         var refreshToken = new RefreshToken
         {
             UserId = user.Id,
-            TokenHash = _tokenService.HashRefreshToken(rawToken),
+            TokenHash = _tokenService.HashToken(rawToken),
             CreatedAt = DateTime.UtcNow,
             ExpiresAt = expiresAt,
             RevokedAt = revokedAt
@@ -1099,32 +1101,6 @@ public class AuthServiceTests
             }
 
             return base.SaveChangesAsync(cancellationToken);
-        }
-    }
-
-    private sealed class RecordingAuthEmailSender : IAuthEmailSender
-    {
-        public List<(string Email, string Token, DateTime ExpiresAt)> SentMagicLinks { get; } = [];
-        public List<(string Email, string Token, DateTime ExpiresAt)> SentPasswordResets { get; } = [];
-
-        public Task SendMagicLinkAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default)
-        {
-            SentMagicLinks.Add((email, token, expiresAt));
-            return Task.CompletedTask;
-        }
-
-        public Task SendPasswordResetAsync(
-            string email,
-            string token,
-            DateTime expiresAt,
-            CancellationToken cancellationToken = default)
-        {
-            SentPasswordResets.Add((email, token, expiresAt));
-            return Task.CompletedTask;
         }
     }
 }

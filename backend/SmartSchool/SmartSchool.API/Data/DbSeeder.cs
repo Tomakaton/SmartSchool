@@ -76,8 +76,7 @@ public class DbSeeder(
         var email = _admin.Email.Trim().ToLowerInvariant();
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
 
-        var user = await dbContext.Users
-            .FirstOrDefaultAsync(user => user.Email.ToLower() == email, cancellationToken);
+        var user = await dbContext.FindUserByEmailAsync(email, cancellationToken: cancellationToken);
 
         if (user is null)
         {

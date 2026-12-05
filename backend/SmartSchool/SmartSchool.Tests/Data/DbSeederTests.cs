@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Options;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Data;
 
@@ -152,8 +153,4 @@ public class DbSeederTests
             new FixedTimeProvider(Now),
             NullLogger<DbSeeder>.Instance);
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
 }

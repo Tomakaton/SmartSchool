@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
-using SmartSchool.API.Services;
+using SmartSchool.API.Models.Enums;
+using SmartSchool.API.Services.Users;
+using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
 
@@ -332,10 +334,5 @@ public class RoleResolutionServiceTests
         _dbContext.Roles.Add(role);
         await _dbContext.SaveChangesAsync();
         return role;
-    }
-
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
     }
 }

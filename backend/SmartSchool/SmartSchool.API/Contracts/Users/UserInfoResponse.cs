@@ -1,3 +1,5 @@
+using SmartSchool.API.Models.Enums;
+
 namespace SmartSchool.API.Contracts.Users;
 
 public sealed record UserInfoResponse(
@@ -5,5 +7,5 @@ public sealed record UserInfoResponse(
     string LastName,
     string? GovernmentId,
     DateOnly? DateOfBirth,
-    string? Gender,
+    Gender? Gender,
     string? PhoneNumber);

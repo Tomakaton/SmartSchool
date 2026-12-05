@@ -6,6 +6,13 @@ namespace SmartSchool.API.Data;
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
 {
     public DbSet<Institution> Institutions => Set<Institution>();
+    public DbSet<InstitutionRegistrationRequest> InstitutionRegistrationRequests =>
+        Set<InstitutionRegistrationRequest>();
+    public DbSet<AcademicYear> AcademicYears => Set<AcademicYear>();
+    public DbSet<Term> Terms => Set<Term>();
+    public DbSet<Building> Buildings => Set<Building>();
+    public DbSet<Room> Rooms => Set<Room>();
+    public DbSet<Course> Courses => Set<Course>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserInfo> UserInfos => Set<UserInfo>();
     public DbSet<Role> Roles => Set<Role>();
