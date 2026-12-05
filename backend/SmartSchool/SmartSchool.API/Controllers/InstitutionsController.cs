@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SmartSchool.API.Authorization;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Services.Institutions;
@@ -12,7 +13,8 @@ namespace SmartSchool.API.Controllers;
 [Authorize]
 public class InstitutionsController(
     IUserIdentityService userIdentityService,
-    IInstitutionRegistrationService institutionRegistrationService) : ApiControllerBase
+    IInstitutionRegistrationService institutionRegistrationService,
+    IInstitutionProfileService institutionProfileService) : ApiControllerBase
 {
     /// <summary>
     /// Returns the caller's active institution memberships so a client can select an institution.
@@ -26,6 +28,25 @@ public class InstitutionsController(
         }
 
         return Ok(await userIdentityService.GetMyInstitutionsAsync(userId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Returns the institution's profile and settings, including the time zone used for schedules.
+    /// </summary>
+    [Authorize(Policy = PolicyNames.InstitutionManager)]
+    [HttpGet("{institutionId:guid}")]
+    public async Task<ActionResult<InstitutionProfileResponse>> GetProfile(
+        Guid institutionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await institutionProfileService.GetProfileAsync(institutionId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using SmartSchool.API.Authorization;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Institutions;
 using SmartSchool.API.Controllers;
@@ -20,12 +21,17 @@ public class InstitutionsControllerTests
         var controllerType = typeof(InstitutionsController);
         var method = controllerType.GetMethod(nameof(InstitutionsController.SubmitRegistrationRequest))!;
         var meMethod = controllerType.GetMethod(nameof(InstitutionsController.Me))!;
+        var profileMethod = controllerType.GetMethod(nameof(InstitutionsController.GetProfile))!;
 
         Assert.Multiple(() =>
         {
             Assert.That(controllerType.GetCustomAttribute<AuthorizeAttribute>(), Is.Not.Null);
             Assert.That(method.GetCustomAttribute<AllowAnonymousAttribute>(), Is.Not.Null);
             Assert.That(meMethod.GetCustomAttribute<AllowAnonymousAttribute>(), Is.Null);
+            Assert.That(profileMethod.GetCustomAttribute<AllowAnonymousAttribute>(), Is.Null);
+            Assert.That(
+                profileMethod.GetCustomAttribute<AuthorizeAttribute>()?.Policy,
+                Is.EqualTo(PolicyNames.InstitutionManager));
         });
     }
 
@@ -46,7 +52,8 @@ public class InstitutionsControllerTests
 
         var controller = new InstitutionsController(
             new StubUserIdentityService(),
-            new StubInstitutionRegistrationService(Result<InstitutionRegistrationRequestResponse>.Success(expected)));
+            new StubInstitutionRegistrationService(Result<InstitutionRegistrationRequestResponse>.Success(expected)),
+            new StubInstitutionProfileService());
 
         var actionResult = await controller.SubmitRegistrationRequest(
             new SubmitInstitutionRegistrationRequest(
@@ -77,7 +84,8 @@ public class InstitutionsControllerTests
             new StubInstitutionRegistrationService(
                 Result<InstitutionRegistrationRequestResponse>.Failure(
                     "Unknown time zone 'Mars/Olympus'.",
-                    ResultErrorKind.Validation)));
+                    ResultErrorKind.Validation)),
+            new StubInstitutionProfileService());
 
         var actionResult = await controller.SubmitRegistrationRequest(
             new SubmitInstitutionRegistrationRequest(
@@ -100,6 +108,14 @@ public class InstitutionsControllerTests
             Assert.That(problem, Is.Not.Null);
             Assert.That(problem!.Detail, Is.EqualTo("Unknown time zone 'Mars/Olympus'."));
         });
+    }
+
+    private sealed class StubInstitutionProfileService : IInstitutionProfileService
+    {
+        public Task<Result<InstitutionProfileResponse>> GetProfileAsync(
+            Guid institutionId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class StubInstitutionRegistrationService(

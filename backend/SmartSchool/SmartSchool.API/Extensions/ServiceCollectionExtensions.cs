@@ -56,6 +56,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUserIdentityService, UserIdentityService>();
         services.AddScoped<IInstitutionRegistrationService, InstitutionRegistrationService>();
         services.AddScoped<IInstitutionProvisioningService, InstitutionProvisioningService>();
+        services.AddScoped<IInstitutionProfileService, InstitutionProfileService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
