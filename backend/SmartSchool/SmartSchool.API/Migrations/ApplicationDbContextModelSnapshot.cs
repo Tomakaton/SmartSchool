@@ -23,6 +23,50 @@ namespace SmartSchool.API.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("SmartSchool.API.Models.AcademicYear", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AcademicYears_InstitutionId_IsCurrent")
+                        .HasFilter("\"IsCurrent\" = TRUE");
+
+                    b.HasIndex("InstitutionId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AcademicYears_InstitutionId_Name");
+
+                    b.ToTable("AcademicYears", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AcademicYears_ValidDates", "\"EndDate\" > \"StartDate\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Institution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -284,6 +328,50 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Term", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AcademicYearId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademicYearId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Terms_AcademicYearId_IsActive")
+                        .HasFilter("\"IsActive\" = TRUE");
+
+                    b.HasIndex("AcademicYearId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Terms_AcademicYearId_Name");
+
+                    b.ToTable("Terms", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Terms_ValidDates", "\"EndDate\" > \"StartDate\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -424,6 +512,17 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.AcademicYear", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Institution", "Institution")
+                        .WithMany()
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.InstitutionRegistrationRequest", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.User", "ReviewedByUser")
@@ -478,6 +577,17 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Term", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.AcademicYear", "AcademicYear")
+                        .WithMany("Terms")
+                        .HasForeignKey("AcademicYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AcademicYear");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.UserInfo", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.User", "User")
@@ -498,6 +608,11 @@ namespace SmartSchool.API.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.AcademicYear", b =>
+                {
+                    b.Navigation("Terms");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Role", b =>

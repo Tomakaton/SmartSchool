@@ -8,6 +8,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Institution> Institutions => Set<Institution>();
     public DbSet<InstitutionRegistrationRequest> InstitutionRegistrationRequests =>
         Set<InstitutionRegistrationRequest>();
+    public DbSet<AcademicYear> AcademicYears => Set<AcademicYear>();
+    public DbSet<Term> Terms => Set<Term>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserInfo> UserInfos => Set<UserInfo>();
     public DbSet<Role> Roles => Set<Role>();

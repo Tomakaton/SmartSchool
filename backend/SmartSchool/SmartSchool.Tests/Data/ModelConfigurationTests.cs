@@ -54,10 +54,12 @@ public class ModelConfigurationTests
         Assert.That(converter.ConvertFromProvider("Suspended"), Is.EqualTo(InstitutionStatus.Suspended));
     }
 
+    [TestCase(typeof(AcademicYear), "CK_AcademicYears_ValidDates")]
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Gender")]
     [TestCase(typeof(RoleAssignment), "CK_RoleAssignments_ValidDates")]
+    [TestCase(typeof(Term), "CK_Terms_ValidDates")]
     [TestCase(typeof(UserInfo), "CK_UserInfos_Gender")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_TokenType")]
     [TestCase(typeof(VerificationToken), "CK_VerificationTokens_ExpiresAfterCreated")]
@@ -390,6 +392,29 @@ public class ModelConfigurationTests
             Assert.That(stored.ReviewedAt, Is.EqualTo(reviewedAt));
             Assert.That(stored.ReviewedByUserId, Is.EqualTo(reviewer.Id));
             Assert.That(stored.RejectionReason, Is.EqualTo("Incomplete details"));
+        });
+    }
+
+    [Test]
+    public void AcademicYearAndTerm_ConfigureUniqueAndPartialUniqueIndexes()
+    {
+        var designTimeModel = _dbContext.GetService<IDesignTimeModel>().Model;
+        var yearIndexes = designTimeModel.FindEntityType(typeof(AcademicYear))!.GetIndexes().ToList();
+        var termIndexes = designTimeModel.FindEntityType(typeof(Term))!.GetIndexes().ToList();
+
+        var yearNameIndex = yearIndexes.Single(index => index.GetDatabaseName() == "IX_AcademicYears_InstitutionId_Name");
+        var yearCurrentIndex = yearIndexes.Single(index => index.GetDatabaseName() == "IX_AcademicYears_InstitutionId_IsCurrent");
+        var termNameIndex = termIndexes.Single(index => index.GetDatabaseName() == "IX_Terms_AcademicYearId_Name");
+        var termActiveIndex = termIndexes.Single(index => index.GetDatabaseName() == "IX_Terms_AcademicYearId_IsActive");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(yearNameIndex.IsUnique, Is.True);
+            Assert.That(yearCurrentIndex.IsUnique, Is.True);
+            Assert.That(yearCurrentIndex.GetFilter(), Is.EqualTo("\"IsCurrent\" = TRUE"));
+            Assert.That(termNameIndex.IsUnique, Is.True);
+            Assert.That(termActiveIndex.IsUnique, Is.True);
+            Assert.That(termActiveIndex.GetFilter(), Is.EqualTo("\"IsActive\" = TRUE"));
         });
     }
 }
