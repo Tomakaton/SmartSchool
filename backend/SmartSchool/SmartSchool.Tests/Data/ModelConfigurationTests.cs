@@ -55,6 +55,8 @@ public class ModelConfigurationTests
     }
 
     [TestCase(typeof(AcademicYear), "CK_AcademicYears_ValidDates")]
+    [TestCase(typeof(Course), "CK_Courses_GradeLevel")]
+    [TestCase(typeof(Course), "CK_Courses_DefaultUnits")]
     [TestCase(typeof(Institution), "CK_Institutions_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Status")]
     [TestCase(typeof(InstitutionRegistrationRequest), "CK_InstitutionRegistrationRequests_Gender")]
@@ -434,6 +436,22 @@ public class ModelConfigurationTests
         {
             Assert.That(buildingNameIndex.IsUnique, Is.True);
             Assert.That(roomNumberIndex.IsUnique, Is.True);
+        });
+    }
+
+    [Test]
+    public void Course_ConfiguresUniqueIndexAndActiveDefault()
+    {
+        var designTimeModel = _dbContext.GetService<IDesignTimeModel>().Model;
+        var courseEntity = designTimeModel.FindEntityType(typeof(Course))!;
+        var uniqueIndex = courseEntity.GetIndexes()
+            .Single(index => index.GetDatabaseName() == "IX_Courses_InstitutionId_Name_GradeLevel");
+        var isActiveDefault = courseEntity.FindProperty(nameof(Course.IsActive))!.GetDefaultValue();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(uniqueIndex.IsUnique, Is.True);
+            Assert.That(isActiveDefault, Is.EqualTo(true));
         });
     }
 }

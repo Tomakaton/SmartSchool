@@ -92,6 +92,45 @@ namespace SmartSchool.API.Migrations
                     b.ToTable("Buildings", (string)null);
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Course", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DefaultUnits")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("GradeLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstitutionId", "Name", "GradeLevel")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Courses_InstitutionId_Name_GradeLevel");
+
+                    b.ToTable("Courses", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Courses_DefaultUnits", "\"DefaultUnits\" >= 1");
+
+                            t.HasCheckConstraint("CK_Courses_GradeLevel", "\"GradeLevel\" >= 1 AND \"GradeLevel\" <= 13");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Institution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -580,6 +619,17 @@ namespace SmartSchool.API.Migrations
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Institution", "Institution")
+                        .WithMany()
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Institution");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Course", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.Institution", "Institution")
                         .WithMany()
