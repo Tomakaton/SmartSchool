@@ -27,3 +27,4 @@ frontend/.vite/
 .env.*.local
 .DS_Store
 Thumbs.db
+.agent
