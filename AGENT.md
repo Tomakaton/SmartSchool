@@ -2,7 +2,7 @@
 
 Shared rules for all projects in this repository. For stack-specific conventions, see:
 - **Backend (.NET / ASP.NET Core / EF Core):** [backend/AGENT.md](backend/AGENT.md)
-- **Frontend:** *(to be added in `frontend/AGENT.md`)*
+- **Frontend (React / TypeScript / Vite):** [frontend/AGENT.md](frontend/AGENT.md)
 
 ---
 
