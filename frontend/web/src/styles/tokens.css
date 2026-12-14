@@ -1,0 +1,137 @@
+:root {
+  /* Typography */
+  --font-sans: 'Heebo', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  /* Surfaces */
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f9f8f7;
+  --bg-topbar: #f8f8f7;
+  --bg-nav-active: #f1f0ef;
+  --bg-row-hover: #f8f7f5;
+  --bg-avatar: #ebebeb;
+
+  /* Borders & Dividers */
+  --border-shell: #ebebe9;
+  --border-divider: #f0efed;
+  --border-input: #e7e7e7;
+  --border-card: #e4e3df;
+  --border-card-hover: #cccac4;
+
+  /* Text */
+  --text-primary: #2c2c2b;
+  --text-muted: #7d7a75;
+  --text-placeholder: #a8a5a0;
+
+  /* Brand & Actions */
+  --color-primary: #4083da;
+  --color-primary-hover: #3572c4;
+  --color-primary-foreground: #ffffff;
+  --color-danger-text: #991b1b;
+  --color-danger-border: #fca5a5;
+  --color-danger-bg: #fee2e2;
+
+  /* Semantic Status Pills & Dots */
+  --status-active-dot: #22c55e;
+  --status-active-bg: #e6f6ec;
+  --status-active-text: #166534;
+
+  --status-pending-dot: #f59e0b;
+  --status-pending-bg: #fef3c7;
+  --status-pending-text: #92400e;
+
+  --status-rejected-dot: #ef4444;
+  --status-rejected-bg: #fee2e2;
+  --status-rejected-text: #991b1b;
+
+  --status-info-bg: #e8f1fc;
+  --status-info-text: #1d4ed8;
+
+  --status-archived-dot: #9ca3af;
+  --status-archived-bg: #f1f0ef;
+  --status-archived-text: #7d7a75;
+
+  /* Shell Geometry (1440px reference) */
+  --shell-topbar-height: 80px;
+  --shell-sidebar-width: 340px;
+  --shell-secondary-sidebar-width: 314px;
+  --shell-content-padding-x: 60px;
+
+  /* Radii */
+  --radius-control: 5px;
+  --radius-menu-item: 7px;
+  --radius-card: 8px;
+  --radius-menu: 10px;
+  --radius-modal: 12px;
+  --radius-pill: 9999px;
+
+  /* Elevation Shadows */
+  --shadow-card: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 3px 10px 0 rgba(0, 0, 0, 0.07);
+  --shadow-menu: 0 2px 6px 0 rgba(0, 0, 0, 0.04), 0 10px 28px 0 rgba(0, 0, 0, 0.1);
+  --shadow-modal: 0 12px 36px 0 rgba(0, 0, 0, 0.14);
+}
+
+@theme inline {
+  /* Font */
+  --font-sans: var(--font-sans);
+
+  /* Surface & Border Colors */
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-topbar: var(--bg-topbar);
+  --color-nav-active: var(--bg-nav-active);
+  --color-row-hover: var(--bg-row-hover);
+  --color-avatar: var(--bg-avatar);
+
+  --color-border-shell: var(--border-shell);
+  --color-border-divider: var(--border-divider);
+  --color-border-input: var(--border-input);
+  --color-border-card: var(--border-card);
+  --color-border-card-hover: var(--border-card-hover);
+
+  /* Text Colors */
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-placeholder: var(--text-placeholder);
+
+  /* Brand & Danger */
+  --color-primary: var(--color-primary);
+  --color-primary-hover: var(--color-primary-hover);
+  --color-primary-foreground: var(--color-primary-foreground);
+  --color-danger-text: var(--color-danger-text);
+  --color-danger-border: var(--color-danger-border);
+  --color-danger-bg: var(--color-danger-bg);
+
+  /* Status Colors */
+  --color-status-active-dot: var(--status-active-dot);
+  --color-status-active-bg: var(--status-active-bg);
+  --color-status-active-text: var(--status-active-text);
+
+  --color-status-pending-dot: var(--status-pending-dot);
+  --color-status-pending-bg: var(--status-pending-bg);
+  --color-status-pending-text: var(--status-pending-text);
+
+  --color-status-rejected-dot: var(--status-rejected-dot);
+  --color-status-rejected-bg: var(--status-rejected-bg);
+  --color-status-rejected-text: var(--status-rejected-text);
+
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-text: var(--status-info-text);
+
+  --color-status-archived-dot: var(--status-archived-dot);
+  --color-status-archived-bg: var(--status-archived-bg);
+  --color-status-archived-text: var(--status-archived-text);
+
+  /* Radii */
+  --radius-control: var(--radius-control);
+  --radius-menu-item: var(--radius-menu-item);
+  --radius-card: var(--radius-card);
+  --radius-menu: var(--radius-menu);
+  --radius-modal: var(--radius-modal);
+
+  /* Shadows */
+  --shadow-card: var(--shadow-card);
+  --shadow-card-hover: var(--shadow-card-hover);
+  --shadow-menu: var(--shadow-menu);
+  --shadow-modal: var(--shadow-modal);
+}
