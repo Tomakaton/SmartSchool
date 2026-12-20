@@ -112,6 +112,10 @@ import { ChevronLeft, MoreHorizontal } from 'lucide-react'
 - **RTL First:** `frontend/web/index.html` sets `<html lang="he" dir="rtl">`. All spacing, borders, and positioning must use **CSS logical properties** (`ms-*`, `me-*`, `ps-*`, `pe-*`, `start-*`, `end-*`, `border-s-*`, `text-start`) — never `ml-*`/`mr-*` or `left`/`right` for layout flow.
 - **Global Styles:** `frontend/web/src/styles/global.css` imports `tokens.css`, sets `Heebo` as the base font, defines base RTL typography defaults, and establishes accessible `:focus-visible` outlines.
 - **Methodology:** Tailwind CSS v4 utility classes backed by CSS custom properties (`tokens.css`), composed with `cn()` (`clsx` + `tailwind-merge`). No CSS Modules or CSS-in-JS.
+- **Tailwind v4 Class Conventions:**
+  - Always use `@theme` utilities directly instead of arbitrary `[var(--...)]` wrappers (e.g., `rounded-control`, `rounded-card`, `rounded-menu`, `rounded-menu-item`, `rounded-modal`, `shadow-card`, `shadow-menu`, `shadow-modal`).
+  - For non-theme CSS variables (such as shell dimensions or Radix variables), use Tailwind v4's `(--var-name)` shorthand instead of `[var(--var-name)]` (e.g., `w-(--shell-sidebar-width)`, `h-(--shell-topbar-height)`, `min-w-(--radix-select-trigger-width)`).
+  - Prefer Tailwind's numeric spacing scale (including `.5` steps for `2px`, e.g., `h-8.5` for `34px`, `h-9.5` for `38px`, `size-15` for `60px`, `h-6.5` for `26px`) over arbitrary pixel brackets like `h-[34px]`. Reserve arbitrary `text-[...px]` for exact Figma font sizes where needed.
 - **Responsive Design:** Desktop reference layout is `1440px` (`80px` topbar, `340px` primary start-side sidebar, optional `314px` secondary sidebar, `60px` horizontal content padding), scaling cleanly down to smaller viewports without horizontal overflow.
 
 ---
