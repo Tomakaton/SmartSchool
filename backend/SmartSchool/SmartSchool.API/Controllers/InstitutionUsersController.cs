@@ -13,7 +13,9 @@ namespace SmartSchool.API.Controllers;
 /// </summary>
 [Route("api/institutions/{institutionId:guid}")]
 [Authorize(Policy = PolicyNames.InstitutionManager)]
-public class InstitutionUsersController(IInstitutionUserService institutionUserService) : ApiControllerBase
+public class InstitutionUsersController(
+    IInstitutionUserService institutionUserService,
+    IStudentParentService studentParentService) : ApiControllerBase
 {
     /// <summary>Checks whether a user already exists globally by email or government ID.</summary>
     [HttpGet("users/lookup")]
@@ -175,5 +177,41 @@ public class InstitutionUsersController(IInstitutionUserService institutionUserS
         }
 
         return Ok(result.Value);
+    }
+
+    /// <summary>Links a parent/guardian account to a student in the institution.</summary>
+    [HttpPost("students/{studentId:guid}/parents")]
+    public async Task<ActionResult<StudentParentLinkResponse>> LinkStudentParent(
+        Guid institutionId,
+        Guid studentId,
+        LinkStudentParentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await studentParentService.LinkParentAsync(institutionId, studentId, request, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
+    }
+
+    /// <summary>Ends the active parent-student association.</summary>
+    [HttpDelete("students/{studentId:guid}/parents/{parentId:guid}")]
+    public async Task<ActionResult> UnlinkStudentParent(
+        Guid institutionId,
+        Guid studentId,
+        Guid parentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await studentParentService.UnlinkParentAsync(institutionId, studentId, parentId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
     }
 }

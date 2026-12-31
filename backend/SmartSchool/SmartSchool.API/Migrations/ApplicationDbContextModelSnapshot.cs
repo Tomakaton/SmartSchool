@@ -269,6 +269,51 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.ParentChildRelation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("ChildUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ParentUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RelationType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildUserId")
+                        .HasDatabaseName("IX_ParentChildRelations_ChildUserId");
+
+                    b.HasIndex("ParentUserId", "ChildUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ParentChildRelations_ParentUserId_ChildUserId_Active")
+                        .HasFilter("\"ValidTo\" IS NULL");
+
+                    b.ToTable("ParentChildRelations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ParentChildRelations_NoSelfLink", "\"ParentUserId\" <> \"ChildUserId\"");
+
+                            t.HasCheckConstraint("CK_ParentChildRelations_RelationType", "\"RelationType\" IN ('FATHER', 'MOTHER', 'GUARDIAN', 'OTHER')");
+
+                            t.HasCheckConstraint("CK_ParentChildRelations_ValidDates", "\"ValidTo\" IS NULL OR \"ValidTo\" >= \"ValidFrom\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -648,6 +693,25 @@ namespace SmartSchool.API.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ReviewedByUser");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.ParentChildRelation", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.User", "ChildUser")
+                        .WithMany()
+                        .HasForeignKey("ChildUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "ParentUser")
+                        .WithMany()
+                        .HasForeignKey("ParentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ChildUser");
+
+                    b.Navigation("ParentUser");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.RefreshToken", b =>
