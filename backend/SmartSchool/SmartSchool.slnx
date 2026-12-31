@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="SmartSchool.Domain/SmartSchool.Domain.csproj" />
   <Project Path="SmartSchool.API/SmartSchool.API.csproj" />
   <Project Path="SmartSchool.Tests/SmartSchool.Tests.csproj" />
 </Solution>
