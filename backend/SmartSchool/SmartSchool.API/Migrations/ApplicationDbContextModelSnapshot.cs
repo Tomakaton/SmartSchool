@@ -131,6 +131,83 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AcademicYearId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("EducatorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("GradeLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<long?>("RoomId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EducatorUserId");
+
+                    b.HasIndex("RoomId");
+
+                    b.HasIndex("AcademicYearId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Homerooms_AcademicYearId_Name");
+
+                    b.ToTable("Homerooms", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Homerooms_GradeLevel", "\"GradeLevel\" >= 1 AND \"GradeLevel\" <= 13");
+                        });
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.HomeroomAssignment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateOnly>("AssignedFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("AssignedTo")
+                        .HasColumnType("date");
+
+                    b.Property<long>("HomeroomId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HomeroomId", "StudentUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_HomeroomAssignments_HomeroomId_StudentUserId_Active")
+                        .HasFilter("\"AssignedTo\" IS NULL");
+
+                    b.HasIndex("StudentUserId", "AssignedTo")
+                        .HasDatabaseName("IX_HomeroomAssignments_StudentUserId_AssignedTo");
+
+                    b.ToTable("HomeroomAssignments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_HomeroomAssignments_ValidDates", "\"AssignedTo\" IS NULL OR \"AssignedTo\" >= \"AssignedFrom\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Institution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -685,6 +762,50 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("Institution");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.AcademicYear", "AcademicYear")
+                        .WithMany()
+                        .HasForeignKey("AcademicYearId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "EducatorUser")
+                        .WithMany()
+                        .HasForeignKey("EducatorUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartSchool.API.Models.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AcademicYear");
+
+                    b.Navigation("EducatorUser");
+
+                    b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.HomeroomAssignment", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Homeroom", "Homeroom")
+                        .WithMany("Assignments")
+                        .HasForeignKey("HomeroomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "StudentUser")
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Homeroom");
+
+                    b.Navigation("StudentUser");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.InstitutionRegistrationRequest", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.User", "ReviewedByUser")
@@ -810,6 +931,11 @@ namespace SmartSchool.API.Migrations
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
                 {
                     b.Navigation("Rooms");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
+                {
+                    b.Navigation("Assignments");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Role", b =>
