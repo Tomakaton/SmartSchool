@@ -131,6 +131,132 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.CourseInstructor", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InstructorRole")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("InstructorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstructorUserId");
+
+                    b.HasIndex("CourseOfferingId", "InstructorUserId")
+                        .HasDatabaseName("IX_CourseInstructors_CourseOfferingId_InstructorUserId");
+
+                    b.ToTable("CourseInstructors", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseInstructors_InstructorRole", "\"InstructorRole\" IN ('PRIMARY', 'CO_TEACHER', 'TEACHER_ASSISTANT', 'SUBSTITUTE')");
+
+                            t.HasCheckConstraint("CK_CourseInstructors_ValidDates", "\"ValidFrom\" IS NULL OR \"ValidTo\" IS NULL OR \"ValidTo\" >= \"ValidFrom\"");
+                        });
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.CourseOffering", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("GradeLevel")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("InstitutionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long>("TermId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Units")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TermId");
+
+                    b.HasIndex("InstitutionId", "TermId")
+                        .HasDatabaseName("IX_CourseOfferings_InstitutionId_TermId");
+
+                    b.HasIndex("CourseId", "TermId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CourseOfferings_CourseId_TermId_Name");
+
+                    b.ToTable("CourseOfferings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CourseOfferings_GradeLevel", "\"GradeLevel\" >= 1 AND \"GradeLevel\" <= 13");
+
+                            t.HasCheckConstraint("CK_CourseOfferings_Units", "\"Units\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Enrollment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("EnrolledFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("EnrolledTo")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId", "StudentUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Enrollments_CourseOfferingId_StudentUserId_Active")
+                        .HasFilter("\"EnrolledTo\" IS NULL");
+
+                    b.HasIndex("StudentUserId", "EnrolledTo")
+                        .HasDatabaseName("IX_Enrollments_StudentUserId_EnrolledTo");
+
+                    b.ToTable("Enrollments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Enrollments_Status", "\"Status\" IN ('ACTIVE', 'ENDED')");
+
+                            t.HasCheckConstraint("CK_Enrollments_ValidDates", "\"EnrolledTo\" IS NULL OR \"EnrolledTo\" >= \"EnrolledFrom\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
                 {
                     b.Property<long>("Id")
@@ -762,6 +888,71 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("Institution");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.CourseInstructor", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.CourseOffering", "CourseOffering")
+                        .WithMany("Instructors")
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "InstructorUser")
+                        .WithMany()
+                        .HasForeignKey("InstructorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("InstructorUser");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.CourseOffering", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.Institution", "Institution")
+                        .WithMany()
+                        .HasForeignKey("InstitutionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.Term", "Term")
+                        .WithMany()
+                        .HasForeignKey("TermId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Course");
+
+                    b.Navigation("Institution");
+
+                    b.Navigation("Term");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Enrollment", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.CourseOffering", "CourseOffering")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "StudentUser")
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("StudentUser");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.AcademicYear", "AcademicYear")
@@ -931,6 +1122,13 @@ namespace SmartSchool.API.Migrations
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
                 {
                     b.Navigation("Rooms");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.CourseOffering", b =>
+                {
+                    b.Navigation("Enrollments");
+
+                    b.Navigation("Instructors");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>

@@ -13,6 +13,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Room> Rooms => Set<Room>();
     public DbSet<Course> Courses => Set<Course>();
+    public DbSet<CourseOffering> CourseOfferings => Set<CourseOffering>();
+    public DbSet<CourseInstructor> CourseInstructors => Set<CourseInstructor>();
+    public DbSet<Enrollment> Enrollments => Set<Enrollment>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserInfo> UserInfos => Set<UserInfo>();
     public DbSet<Role> Roles => Set<Role>();
