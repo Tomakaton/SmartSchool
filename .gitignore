@@ -15,9 +15,9 @@ publish/
 [Tt]emp/
 
 # --- React / Node.js Frontend ---
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+**/node_modules/
+**/dist/
+**/.vite/
 .pnp
 .pnp.js
 
