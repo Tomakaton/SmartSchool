@@ -351,7 +351,11 @@ public class RoleMatrixAuthorizationTests
     [TestCase(typeof(AcademicYearsController), PolicyNames.InstitutionManager)]
     [TestCase(typeof(BuildingsController), PolicyNames.InstitutionManager)]
     [TestCase(typeof(CoursesController), PolicyNames.InstitutionManager)]
-    public async Task Phase2Controllers_EnforceExpectedPolicyAcrossAllRoles(
+    [TestCase(typeof(InstitutionUsersController), PolicyNames.InstitutionManager)]
+    [TestCase(typeof(HomeroomsController), PolicyNames.InstitutionManager)]
+    [TestCase(typeof(CourseOfferingsController), PolicyNames.InstitutionManager)]
+    [TestCase(typeof(LessonTemplatesController), PolicyNames.InstitutionManager)]
+    public async Task Phase2AndPhase3Controllers_EnforceExpectedPolicyAcrossAllRoles(
         Type controllerType,
         string expectedPolicy)
     {
