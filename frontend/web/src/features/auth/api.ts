@@ -7,6 +7,7 @@ import type {
   LogoutRequest,
   MyInstitutionsResponse,
   SubmitInstitutionRegistrationRequest,
+  UserInfoResponse,
 } from './types'
 
 export function loginRequest(payload: LoginRequest): Promise<AuthTokenPair> {
@@ -27,6 +28,10 @@ export function logoutRequest(payload: LogoutRequest): Promise<void> {
 
 export function getCurrentUser(): Promise<CurrentUserResponse> {
   return apiRequest<CurrentUserResponse>('/api/auth/me')
+}
+
+export function getUserInfo(userId: string): Promise<UserInfoResponse> {
+  return apiRequest<UserInfoResponse>(`/api/users/${userId}/info`)
 }
 
 export function changePasswordRequest(
