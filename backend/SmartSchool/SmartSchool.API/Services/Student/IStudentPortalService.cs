@@ -1,0 +1,17 @@
+using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Contracts.Student;
+
+namespace SmartSchool.API.Services.Student;
+
+/// <summary>
+/// Provides student- and parent-scoped read/justify operations within an active institution.
+/// Out-of-scope student IDs always return <see cref="ResultErrorKind.NotFound"/> to prevent probing.
+/// </summary>
+public interface IStudentPortalService
+{
+    Task<Result<IReadOnlyList<StudentParentInfoResponse>>> GetParentsInfoAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        CancellationToken cancellationToken = default);
+}
