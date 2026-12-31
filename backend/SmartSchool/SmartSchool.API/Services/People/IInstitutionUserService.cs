@@ -1,0 +1,26 @@
+using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Contracts.People;
+
+namespace SmartSchool.API.Services.People;
+
+/// <summary>
+/// Manages global user lookups, single and batch user provisioning, profile updates,
+/// role removals, invitations, and directory listings within a single institution.
+/// </summary>
+public interface IInstitutionUserService
+{
+    Task<Result<UserLookupResponse>> LookupUserAsync(
+        Guid institutionId,
+        string? identifier,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ProvisionUserResponse>> ProvisionUserAsync(
+        Guid institutionId,
+        ProvisionUserRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BatchProvisionUsersResponse>> ProvisionUsersBatchAsync(
+        Guid institutionId,
+        BatchProvisionUsersRequest request,
+        CancellationToken cancellationToken = default);
+}

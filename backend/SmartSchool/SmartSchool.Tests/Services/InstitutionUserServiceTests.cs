@@ -1,0 +1,214 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Contracts.People;
+using SmartSchool.API.Data;
+using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
+using SmartSchool.API.Services.People;
+using SmartSchool.API.Services.Users;
+using SmartSchool.Tests.TestHelpers;
+
+namespace SmartSchool.Tests.Services;
+
+[TestFixture]
+public class InstitutionUserServiceTests
+{
+    private static readonly DateTimeOffset FixedUtcNow =
+        new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+    private ApplicationDbContext _dbContext = null!;
+    private MemoryCache _cache = null!;
+    private FixedTimeProvider _timeProvider = null!;
+    private RoleResolutionService _roleResolutionService = null!;
+    private InstitutionUserService _service = null!;
+    private Institution _schoolA = null!;
+    private Institution _schoolB = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase($"institution-user-tests-{Guid.NewGuid()}")
+            .Options;
+
+        _dbContext = new ApplicationDbContext(options);
+        _cache = new MemoryCache(new MemoryCacheOptions());
+        _timeProvider = new FixedTimeProvider(FixedUtcNow);
+        _roleResolutionService = new RoleResolutionService(_dbContext, _cache, _timeProvider);
+        _service = new InstitutionUserService(_dbContext, _roleResolutionService, _timeProvider);
+
+        foreach (var roleName in RoleNames.All)
+        {
+            _dbContext.Roles.Add(new Role { Name = roleName, IsActive = true });
+        }
+
+        _schoolA = CreateInstitution("School A");
+        _schoolB = CreateInstitution("School B");
+        _dbContext.Institutions.AddRange(_schoolA, _schoolB);
+        await _dbContext.SaveChangesAsync();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _dbContext.Dispose();
+        _cache.Dispose();
+    }
+
+    [Test]
+    public async Task LookupUserAsync_MatchesByEmailOrGovernmentId_AndNeverExposesGovernmentId()
+    {
+        var user = new User
+        {
+            Email = "john.doe@example.com",
+            PasswordHash = "existing-hash",
+            IsActivated = true,
+            DateCreated = FixedUtcNow.UtcDateTime
+        };
+        var userInfo = new UserInfo
+        {
+            UserId = user.Id,
+            User = user,
+            FirstName = "John",
+            LastName = "Doe",
+            GovernmentId = "123456789"
+        };
+        _dbContext.Users.Add(user);
+        _dbContext.UserInfos.Add(userInfo);
+        await _dbContext.SaveChangesAsync();
+
+        var byEmail = await _service.LookupUserAsync(_schoolA.Id, "  JOHN.DOE@EXAMPLE.COM ");
+        var byGovId = await _service.LookupUserAsync(_schoolA.Id, "123456789");
+        var missing = await _service.LookupUserAsync(_schoolA.Id, "nobody@example.com");
+        var blank = await _service.LookupUserAsync(_schoolA.Id, "   ");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(byEmail.Succeeded, Is.True);
+            Assert.That(byEmail.Value!.Exists, Is.True);
+            Assert.That(byEmail.Value.UserId, Is.EqualTo(user.Id));
+            Assert.That(byEmail.Value.FirstName, Is.EqualTo("John"));
+            Assert.That(byGovId.Succeeded, Is.True);
+            Assert.That(byGovId.Value!.Exists, Is.True);
+            Assert.That(byGovId.Value.UserId, Is.EqualTo(user.Id));
+            Assert.That(missing.Succeeded, Is.True);
+            Assert.That(missing.Value!.Exists, Is.False);
+            Assert.That(missing.Value.UserId, Is.Null);
+            Assert.That(blank.Succeeded, Is.False);
+            Assert.That(blank.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+        });
+    }
+
+    [Test]
+    public async Task ProvisionUserAsync_CreatesNewUserLinksExistingPreservesPasswordAndEvictsCache()
+    {
+        var created = await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("new.student@example.com", "Alice", "Smith", RoleNames.Student, "GOV-1"));
+
+        var existingUser = new User
+        {
+            Email = "teacher@example.com",
+            PasswordHash = "secret-password-hash",
+            IsActivated = true,
+            DateCreated = FixedUtcNow.UtcDateTime
+        };
+        _dbContext.Users.Add(existingUser);
+        _dbContext.UserInfos.Add(new UserInfo
+        {
+            UserId = existingUser.Id,
+            User = existingUser,
+            FirstName = "Albert",
+            LastName = "Einstein"
+        });
+        await _dbContext.SaveChangesAsync();
+
+        // Warm role cache before provisioning to confirm eviction happens.
+        var cachedBefore = await _roleResolutionService.GetActiveInstitutionRolesAsync(existingUser.Id, _schoolA.Id);
+
+        var linked = await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("TEACHER@EXAMPLE.COM", "Ignored", "Name", RoleNames.Teacher));
+
+        var cachedAfter = await _roleResolutionService.GetActiveInstitutionRolesAsync(existingUser.Id, _schoolA.Id);
+        var duplicate = await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("teacher@example.com", "Albert", "Einstein", RoleNames.Teacher));
+        var platformAdminAttempt = await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("boss@example.com", "Big", "Boss", RoleNames.PlatformAdmin));
+
+        var persistedExisting = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == existingUser.Id);
+        var persistedCreated = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == created.Value!.UserId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(created.Succeeded, Is.True, created.Error);
+            Assert.That(created.Value!.Status, Is.EqualTo(UserProvisioningStatus.PendingActivation));
+            Assert.That(persistedCreated.IsActivated, Is.False);
+            Assert.That(cachedBefore, Is.Empty);
+            Assert.That(linked.Succeeded, Is.True, linked.Error);
+            Assert.That(linked.Value!.Status, Is.EqualTo(UserProvisioningStatus.Linked));
+            Assert.That(persistedExisting.PasswordHash, Is.EqualTo("secret-password-hash"));
+            Assert.That(persistedExisting.IsActivated, Is.True);
+            Assert.That(cachedAfter, Does.Contain(RoleNames.Teacher));
+            Assert.That(duplicate.Succeeded, Is.False);
+            Assert.That(duplicate.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(platformAdminAttempt.Succeeded, Is.False);
+            Assert.That(platformAdminAttempt.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+        });
+    }
+
+    [Test]
+    public async Task ProvisionUsersBatchAsync_ProcessesMixedValidAndInvalidRowsWithoutAborting()
+    {
+        var existingUser = new User
+        {
+            Email = "existing@example.com",
+            PasswordHash = "hash",
+            IsActivated = true,
+            DateCreated = FixedUtcNow.UtcDateTime
+        };
+        _dbContext.Users.Add(existingUser);
+        _dbContext.UserInfos.Add(new UserInfo
+        {
+            UserId = existingUser.Id,
+            User = existingUser,
+            FirstName = "Jane",
+            LastName = "Doe"
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var batchResult = await _service.ProvisionUsersBatchAsync(
+            _schoolA.Id,
+            new BatchProvisionUsersRequest(
+            [
+                new ProvisionUserRequest("student1@example.com", "John", "Doe", RoleNames.Student, "111"),
+                new ProvisionUserRequest("existing@example.com", "Jane", "Doe", RoleNames.Parent),
+                new ProvisionUserRequest("student1@example.com", "John", "Doe", RoleNames.Student),
+                new ProvisionUserRequest("bad-admin@example.com", "Bad", "Admin", RoleNames.PlatformAdmin),
+                new ProvisionUserRequest("not-an-email", "Bad", "Email", RoleNames.Student)
+            ]));
+
+        var studentCount = await _dbContext.RoleAssignments.CountAsync(a => a.InstitutionId == _schoolA.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(batchResult.Succeeded, Is.True, batchResult.Error);
+            Assert.That(batchResult.Value!.Created, Is.EqualTo(1));
+            Assert.That(batchResult.Value.Linked, Is.EqualTo(1));
+            Assert.That(batchResult.Value.Failed, Has.Count.EqualTo(3));
+            Assert.That(studentCount, Is.EqualTo(2));
+        });
+    }
+
+    private static Institution CreateInstitution(string name) => new()
+    {
+        Name = name,
+        Type = "HIGH_SCHOOL",
+        TimeZoneId = "UTC",
+        Status = InstitutionStatus.Active,
+        DateCreated = FixedUtcNow.UtcDateTime
+    };
+}

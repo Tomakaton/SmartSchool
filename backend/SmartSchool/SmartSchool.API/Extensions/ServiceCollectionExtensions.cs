@@ -18,6 +18,7 @@ using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Courses;
 using SmartSchool.API.Services.Facilities;
 using SmartSchool.API.Services.Institutions;
+using SmartSchool.API.Services.People;
 using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.API.Extensions;
@@ -63,6 +64,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAcademicCalendarService, AcademicCalendarService>();
         services.AddScoped<IFacilitiesService, FacilitiesService>();
         services.AddScoped<ICourseCatalogService, CourseCatalogService>();
+        services.AddScoped<IInstitutionUserService, InstitutionUserService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
