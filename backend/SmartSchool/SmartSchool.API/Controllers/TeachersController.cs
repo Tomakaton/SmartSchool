@@ -16,7 +16,8 @@ namespace SmartSchool.API.Controllers;
 public class TeachersController(
     ITeacherOfferingService teacherOfferingService,
     ITeacherAttendanceService teacherAttendanceService,
-    ITeacherJustificationService teacherJustificationService) : ApiControllerBase
+    ITeacherJustificationService teacherJustificationService,
+    ITeacherGradebookService teacherGradebookService) : ApiControllerBase
 {
     /// <summary>Returns the active course offerings assigned to the teacher within the institution.</summary>
     [HttpGet("course-offerings")]
@@ -274,5 +275,156 @@ public class TeachersController(
         }
 
         return NoContent();
+    }
+
+    /// <summary>Returns all assessments created for a course offering.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/assessments")]
+    public async Task<ActionResult<IReadOnlyList<AssessmentResponse>>> GetAssessments(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherGradebookService.GetAssessmentsAsync(institutionId, offeringId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Creates a new weighted assessment for a course offering.</summary>
+    [Authorize(Policy = PolicyNames.CourseLeadInstructor)]
+    [HttpPost("course-offerings/{offeringId:guid}/assessments")]
+    public async Task<ActionResult<AssessmentResponse>> CreateAssessment(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        CreateAssessmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherGradebookService.CreateAssessmentAsync(
+            institutionId,
+            offeringId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
+    }
+
+    /// <summary>Updates an existing assessment's metadata, weight, or max score.</summary>
+    [Authorize(Policy = PolicyNames.CourseLeadInstructor)]
+    [HttpPut("course-offerings/{offeringId:guid}/assessments/{assessmentId:guid}")]
+    public async Task<ActionResult<AssessmentResponse>> UpdateAssessment(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid assessmentId,
+        UpdateAssessmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherGradebookService.UpdateAssessmentAsync(
+            institutionId,
+            offeringId,
+            assessmentId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Deletes an unpublished, ungraded assessment.</summary>
+    [Authorize(Policy = PolicyNames.CourseLeadInstructor)]
+    [HttpDelete("course-offerings/{offeringId:guid}/assessments/{assessmentId:guid}")]
+    public async Task<ActionResult> DeleteAssessment(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid assessmentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherGradebookService.DeleteAssessmentAsync(
+            institutionId,
+            offeringId,
+            assessmentId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Returns all recorded student scores for a specific assessment.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/assessments/{assessmentId:guid}")]
+    public async Task<ActionResult<IReadOnlyList<AssessmentStudentGradeResponse>>> GetAssessmentResults(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid assessmentId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherGradebookService.GetAssessmentResultsAsync(
+            institutionId,
+            offeringId,
+            assessmentId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Records or updates a student's raw score for an assessment.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpPut("course-offerings/{offeringId:guid}/students/{studentId:guid}/assessments/{assessmentId:guid}")]
+    public async Task<ActionResult<RecordAssessmentScoreResponse>> RecordScore(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid studentId,
+        Guid assessmentId,
+        RecordAssessmentScoreRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await teacherGradebookService.RecordScoreAsync(
+            institutionId,
+            offeringId,
+            studentId,
+            assessmentId,
+            callerUserId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
     }
 }

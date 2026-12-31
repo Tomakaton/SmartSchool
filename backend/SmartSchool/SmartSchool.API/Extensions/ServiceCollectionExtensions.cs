@@ -77,6 +77,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITeacherOfferingService, TeacherOfferingService>();
         services.AddScoped<ITeacherAttendanceService, TeacherAttendanceService>();
         services.AddScoped<ITeacherJustificationService, TeacherJustificationService>();
+        services.AddScoped<ITeacherGradebookService, TeacherGradebookService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
