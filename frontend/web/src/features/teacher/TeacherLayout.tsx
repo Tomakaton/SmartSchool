@@ -10,17 +10,26 @@ import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
 import { useAuth } from '@/app/authContextValue'
 import { AccountSettingsModal } from '@/features/auth/components/AccountSettingsModal'
 import { AppShell, type NavItemConfig } from '@/shared/layout'
+import { Button, EmptyState } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { formatFullName } from '@/shared/utils/formatters'
 import {
-  useTeacherClasses,
-  useTeacherJustificationRequests,
+  useAggregatedTeacherJustifications,
+  useTeacherCourseOfferings,
 } from './queries'
+import type { TeacherScope } from './types'
+import { useTeacherScope } from './useTeacherScope'
 
-function TeacherClassSecondarySidebar({ classId }: { classId: string }) {
-  const classesQuery = useTeacherClasses()
-  const classes = classesQuery.data ?? []
-  const currentClass = classes.find((cls) => cls.id === classId)
+function TeacherClassSecondarySidebar({
+  scope,
+  classId,
+}: {
+  scope: TeacherScope
+  classId: string
+}) {
+  const offeringsQuery = useTeacherCourseOfferings(scope)
+  const offerings = offeringsQuery.data ?? []
+  const currentOffering = offerings.find((o) => o.id === classId)
 
   return (
     <div className="flex flex-col gap-5 p-5">
@@ -35,13 +44,14 @@ function TeacherClassSecondarySidebar({ classId }: { classId: string }) {
       <div>
         <p className="text-[12px] font-semibold text-muted">כיתה נבחרת</p>
         <h2 className="mt-1 text-[20px] font-bold text-ink">
-          {currentClass
-            ? `${currentClass.subject} · ${currentClass.name}`
+          {currentOffering
+            ? `${currentOffering.courseName} · ${currentOffering.name}`
             : 'טוען כיתה...'}
         </h2>
-        {currentClass ? (
+        {currentOffering ? (
           <p className="mt-0.5 text-[13px] text-muted">
-            חדר {currentClass.room} · {currentClass.studentCount} תלמידים
+            שכבה {currentOffering.gradeLevel} · {currentOffering.units} יח״ל ·{' '}
+            {currentOffering.studentCount} תלמידים
           </p>
         ) : null}
       </div>
@@ -78,25 +88,25 @@ function TeacherClassSecondarySidebar({ classId }: { classId: string }) {
         </NavLink>
       </nav>
 
-      {classes.length > 1 ? (
+      {offerings.length > 1 ? (
         <div className="border-t border-border-divider pt-4">
           <p className="mb-2 text-[12px] font-semibold text-muted">
             מעבר מהיר בין כיתות
           </p>
           <div className="flex flex-col gap-1">
-            {classes.map((cls) => (
+            {offerings.map((offering) => (
               <Link
-                key={cls.id}
-                to={`/teacher/classes/${cls.id}/attendance`}
+                key={offering.id}
+                to={`/teacher/classes/${offering.id}/attendance`}
                 className={cn(
-                  'flex items-center justify-between rounded-control px-3 py-2 text-[13px] transition-colors',
-                  cls.id === classId
+                  'flex items-center justify-between gap-2 rounded-control px-3 py-2 text-[13px] transition-colors',
+                  offering.id === classId
                     ? 'bg-sidebar font-semibold text-ink'
                     : 'text-muted hover:bg-row-hover hover:text-ink',
                 )}
               >
-                <span className="truncate">{cls.subject}</span>
-                <span className="shrink-0 text-[12px]">{cls.name}</span>
+                <span className="truncate">{offering.courseName}</span>
+                <span className="shrink-0 text-[12px]">{offering.name}</span>
               </Link>
             ))}
           </div>
@@ -107,17 +117,15 @@ function TeacherClassSecondarySidebar({ classId }: { classId: string }) {
 }
 
 export function TeacherLayout() {
-  const { user, memberships } = useAuth()
+  const { user } = useAuth()
+  const { scope, institutionName } = useTeacherScope()
   const { classId } = useParams<{ classId?: string }>()
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  const pendingJustifications = useTeacherJustificationRequests('PENDING')
+  const pendingJustifications = useAggregatedTeacherJustifications(scope, false)
   const pendingCount = pendingJustifications.data?.length
 
-  const teacherMembership = memberships.find((m) => m.role === 'TEACHER')
-  const roleLabel = teacherMembership
-    ? `מורה · ${teacherMembership.institutionName}`
-    : 'מורה'
+  const roleLabel = institutionName ? `מורה · ${institutionName}` : 'מורה'
 
   const navItems: NavItemConfig[] = [
     {
@@ -149,45 +157,59 @@ export function TeacherLayout() {
         navItems={navItems}
         onProfileClick={() => setSettingsOpen(true)}
         secondarySidebar={
-          classId ? (
-            <TeacherClassSecondarySidebar classId={classId} />
+          scope && classId ? (
+            <TeacherClassSecondarySidebar scope={scope} classId={classId} />
           ) : undefined
         }
         secondarySidebarLabel="ניווט כיתה"
       >
-        {/* Mobile/Tablet inline class sub-nav when secondary sidebar is hidden below xl */}
-        {classId ? (
-          <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border-divider pb-3 xl:hidden">
-            <NavLink
-              to={`/teacher/classes/${classId}/attendance`}
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
-                  isActive
-                    ? 'border-ink bg-ink text-primary-foreground'
-                    : 'border-border-input bg-canvas text-ink hover:bg-row-hover',
-                )
-              }
-            >
-              נוכחות ואירועי שיעור
-            </NavLink>
-            <NavLink
-              to={`/teacher/classes/${classId}/assessments`}
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
-                  isActive
-                    ? 'border-ink bg-ink text-primary-foreground'
-                    : 'border-border-input bg-canvas text-ink hover:bg-row-hover',
-                )
-              }
-            >
-              מבחנים וציונים
-            </NavLink>
-          </div>
-        ) : null}
+        {!scope ? (
+          <EmptyState
+            icon={BookOpen}
+            title="לא נמצא שיוך פעיל כמורה"
+            description="לחשבון המחובר אין כרגע הרשאת מורה (TEACHER) פעילה במוסד חינוך."
+            action={
+              <Link to="/portal">
+                <Button variant="secondary">חזרה לבחירת פורטל</Button>
+              </Link>
+            }
+          />
+        ) : (
+          <>
+            {classId ? (
+              <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border-divider pb-3 xl:hidden">
+                <NavLink
+                  to={`/teacher/classes/${classId}/attendance`}
+                  className={({ isActive }) =>
+                    cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'border-ink bg-ink text-primary-foreground'
+                        : 'border-border-input bg-canvas text-ink hover:bg-row-hover',
+                    )
+                  }
+                >
+                  נוכחות ואירועי שיעור
+                </NavLink>
+                <NavLink
+                  to={`/teacher/classes/${classId}/assessments`}
+                  className={({ isActive }) =>
+                    cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
+                      isActive
+                        ? 'border-ink bg-ink text-primary-foreground'
+                        : 'border-border-input bg-canvas text-ink hover:bg-row-hover',
+                    )
+                  }
+                >
+                  מבחנים וציונים
+                </NavLink>
+              </div>
+            ) : null}
 
-        <Outlet />
+            <Outlet />
+          </>
+        )}
       </AppShell>
 
       <AccountSettingsModal

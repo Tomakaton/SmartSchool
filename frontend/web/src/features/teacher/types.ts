@@ -1,87 +1,144 @@
-export interface TeacherClassSummary {
+import type { AssessmentType, LessonEventType } from '@/shared/api'
+
+export interface TeacherScope {
+  institutionId: string
+  teacherId: string
+}
+
+export interface TeacherCourseOfferingResponse {
   id: string
   name: string
-  subject: string
-  gradeLevel: string
-  room: string
+  courseName: string
+  gradeLevel: number
+  units: number
   studentCount: number
-  weeklyHours: number
-  nextLessonLabel: string
 }
 
-export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'
-
-export type LessonStudentEventType =
-  | 'GOOD_WORD'
-  | 'DISRUPTION'
-  | 'NO_HOMEWORK'
-  | 'LEFT_EARLY'
-
-export interface LessonStudentEvent {
+export interface TeacherOfferingStudentResponse {
   id: string
-  type: LessonStudentEventType
-  label: string
-  note?: string
+  firstName: string
+  lastName: string
+  homeroom: string | null
 }
 
-export interface ClassLessonSlot {
-  id: string
-  classId: string
-  date: string
-  periodNumber: number
+export interface TeacherLessonTemplateResponse {
+  id: number
+  dayOfTheWeek: number
   startTime: string
   endTime: string
-  topic: string
+  roomId: number
 }
 
-export interface StudentAttendanceRow {
-  studentId: string
-  fullName: string
-  status: AttendanceStatus
-  events: LessonStudentEvent[]
-}
-
-export type AssessmentType = 'EXAM' | 'QUIZ' | 'ASSIGNMENT' | 'PROJECT'
-
-export interface TeacherAssessmentSummary {
-  id: string
-  classId: string
-  title: string
-  type: AssessmentType
+export interface EnsureLessonRequest {
+  dayOfTheWeek: number
+  startTime: string
+  endTime: string
   date: string
-  weightPercent: number
-  gradedCount: number
-  totalStudents: number
-  averageScore: number | null
 }
 
-export interface CreateAssessmentPayload {
-  title: string
-  type: AssessmentType
-  date: string
-  weightPercent: number
-}
-
-export interface StudentGradeEntryRow {
-  studentId: string
-  fullName: string
-  score: number | null
-  comment: string
-}
-
-export type TeacherJustificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
-
-export interface TeacherJustificationRequest {
+export interface EnsureLessonResponse {
   id: string
+  dayOfTheWeek: number
+  startTime: string
+  endTime: string
+  date: string
+}
+
+export interface TeacherLessonEventResponse {
+  id: number
+  studentId: string
+  firstName: string
+  lastName: string
+  type: LessonEventType
+  isJustified: boolean
+}
+
+export interface UpsertLessonEventItemRequest {
+  studentId: string
+  type: LessonEventType
+}
+
+export interface UpsertLessonEventsRequest {
+  events: UpsertLessonEventItemRequest[]
+}
+
+export interface AssessmentResponse {
+  id: string
+  name: string
+  type: AssessmentType
+  weight: number
+  maxScore: number
+  isExternal: boolean
+  isPublished: boolean
+}
+
+export interface CreateAssessmentRequest {
+  name: string
+  type: AssessmentType
+  weight: number
+  maxScore: number
+  isExternal?: boolean
+}
+
+export interface UpdateAssessmentRequest {
+  name: string
+  type: AssessmentType
+  weight: number
+  maxScore: number
+  isExternal?: boolean | null
+}
+
+export interface PublishAssessmentRequest {
+  isPublished: boolean
+}
+
+export interface AssessmentStudentGradeResponse {
+  studentId: string
+  firstName: string
+  lastName: string
+  rawScore: number
+  recordedAt: string
+}
+
+export interface RecordAssessmentScoreRequest {
+  rawScore: number
+}
+
+export interface RecordAssessmentScoreResponse {
+  id: string
+  assessmentId: string
+  studentUserId: string
+  rawScore: number
+  recordedAt: string
+}
+
+export interface JustificationRequestSummaryResponse {
+  id: number
+  wasHandled: boolean
+  lessonEventId: number
+  studentId: string
+}
+
+export interface JustificationRequestDetailResponse {
+  id: number
+  message: string
+  sentAt: string
+  wasHandled: boolean
+  studentId: string
+  lessonEventId: number
+}
+
+export interface ReviewJustificationRequest {
+  isJustified: boolean
+}
+
+export interface AggregatedJustificationItem {
+  id: number
+  offeringId: string
+  offeringName: string
+  courseName: string
+  studentId: string
   studentName: string
-  className: string
-  subject: string
-  eventType: 'ABSENCE' | 'LATE'
-  eventDate: string
-  periodNumber: number
-  submittedAt: string
-  reason: string
-  attachmentName?: string
-  status: TeacherJustificationStatus
-  teacherDecisionNote?: string
+  wasHandled: boolean
+  lessonEventId: number
 }

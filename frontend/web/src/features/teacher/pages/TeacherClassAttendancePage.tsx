@@ -1,55 +1,34 @@
 import { useMemo, useState } from 'react'
-import {
-  CalendarOff,
-  ChevronLeft,
-  ChevronRight,
-  X,
-} from 'lucide-react'
+import { CalendarOff, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import { AddLessonEventPopover } from '@/features/teacher/components/AddLessonEventPopover'
 import {
-  useAddLessonStudentEvent,
-  useClassLessons,
-  useLessonAttendance,
-  useRemoveLessonStudentEvent,
-  useTeacherClass,
-  useUpdateStudentAttendance,
+  useDeleteLessonEvent,
+  useEnsuredLesson,
+  useLessonEvents,
+  useOfferingLessonTemplates,
+  useOfferingStudents,
+  useTeacherCourseOfferings,
+  useUpsertLessonEvent,
 } from '@/features/teacher/queries'
-import type { AttendanceStatus } from '@/features/teacher/types'
+import { useTeacherScope } from '@/features/teacher/useTeacherScope'
+import { getErrorMessage, type LessonEventType } from '@/shared/api'
 import { PageHeader } from '@/shared/layout'
-import { Button, EmptyState, Skeleton } from '@/shared/ui'
+import {
+  AlertBanner,
+  Button,
+  EmptyState,
+  Skeleton,
+  StatusBadge,
+} from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
-import { getInitials } from '@/shared/utils/formatters'
-
-const ATTENDANCE_OPTIONS: readonly {
-  status: AttendanceStatus
-  label: string
-  activeClass: string
-}[] = [
-  {
-    status: 'PRESENT',
-    label: 'נוכח',
-    activeClass:
-      'border-status-active-dot/40 bg-status-active-bg text-status-active-text',
-  },
-  {
-    status: 'LATE',
-    label: 'איחור',
-    activeClass:
-      'border-status-pending-dot/40 bg-status-pending-bg text-status-pending-text',
-  },
-  {
-    status: 'ABSENT',
-    label: 'חיסור',
-    activeClass:
-      'border-status-rejected-dot/40 bg-status-rejected-bg text-status-rejected-text',
-  },
-  {
-    status: 'EXCUSED',
-    label: 'מאושר',
-    activeClass: 'border-primary/40 bg-status-info-bg text-status-info-text',
-  },
-]
+import { LESSON_EVENT_TYPE_LABELS } from '@/shared/utils/enums'
+import {
+  formatFullName,
+  formatTimeOnly,
+  getInitials,
+  toIsoDayOfWeek,
+} from '@/shared/utils/formatters'
 
 function toIsoDate(date: Date): string {
   const year = date.getFullYear()
@@ -58,69 +37,150 @@ function toIsoDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function getNearestSchoolDay(baseDate = new Date()): string {
-  const copy = new Date(baseDate)
-  while (copy.getDay() === 5 || copy.getDay() === 6) {
-    copy.setDate(copy.getDate() - 1)
-  }
-  return toIsoDate(copy)
-}
-
 function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const date = new Date(`${isoDate}T00:00:00`)
   date.setDate(date.getDate() + deltaDays)
   return toIsoDate(date)
 }
 
+function findNextDateForIsoDays(
+  fromIsoDate: string,
+  allowedIsoDays: ReadonlySet<number>,
+): string | null {
+  if (allowedIsoDays.size === 0) return null
+  const base = new Date(`${fromIsoDate}T00:00:00`)
+  for (let offset = 1; offset <= 7; offset += 1) {
+    const candidate = new Date(base)
+    candidate.setDate(base.getDate() + offset)
+    if (allowedIsoDays.has(toIsoDayOfWeek(candidate))) {
+      return toIsoDate(candidate)
+    }
+  }
+  return null
+}
+
 export function TeacherClassAttendancePage() {
   const { classId = '' } = useParams<{ classId: string }>()
+  const { scope } = useTeacherScope()
   const [selectedDate, setSelectedDate] = useState<string>(() =>
-    getNearestSchoolDay(),
+    toIsoDate(new Date()),
   )
-  const [selectedLessonId, setSelectedLessonId] = useState<string>('')
+  const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(
+    null,
+  )
+  const [actionError, setActionError] = useState<string | null>(null)
 
-  const classQuery = useTeacherClass(classId)
-  const lessonsQuery = useClassLessons(classId, selectedDate)
-  const lessons = useMemo(() => lessonsQuery.data ?? [], [lessonsQuery.data])
+  const offeringsQuery = useTeacherCourseOfferings(scope)
+  const studentsQuery = useOfferingStudents(scope, classId)
+  const templatesQuery = useOfferingLessonTemplates(scope, classId)
 
-  const activeLessonId = useMemo(() => {
-    if (lessons.length === 0) return ''
-    if (lessons.some((lesson) => lesson.id === selectedLessonId)) {
-      return selectedLessonId
+  const offering = (offeringsQuery.data ?? []).find((o) => o.id === classId)
+  const allTemplates = useMemo(
+    () => templatesQuery.data ?? [],
+    [templatesQuery.data],
+  )
+  const selectedIsoDay = toIsoDayOfWeek(new Date(`${selectedDate}T00:00:00`))
+
+  const dayTemplates = useMemo(
+    () =>
+      allTemplates
+        .filter((t) => t.dayOfTheWeek === selectedIsoDay)
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [allTemplates, selectedIsoDay],
+  )
+
+  const activeTemplate = useMemo(() => {
+    if (dayTemplates.length === 0) return null
+    if (selectedTemplateId !== null) {
+      const match = dayTemplates.find((t) => t.id === selectedTemplateId)
+      if (match) return match
     }
-    return lessons[0].id
-  }, [lessons, selectedLessonId])
+    return dayTemplates[0]
+  }, [dayTemplates, selectedTemplateId])
 
-  const attendanceQuery = useLessonAttendance(classId, activeLessonId)
-  const updateAttendanceMutation = useUpdateStudentAttendance(
-    classId,
-    activeLessonId,
-  )
-  const addEventMutation = useAddLessonStudentEvent(classId, activeLessonId)
-  const removeEventMutation = useRemoveLessonStudentEvent(
-    classId,
-    activeLessonId,
-  )
-
-  const rows = useMemo(() => attendanceQuery.data ?? [], [attendanceQuery.data])
-  const summary = useMemo(
-    () => ({
-      present: rows.filter((r) => r.status === 'PRESENT').length,
-      late: rows.filter((r) => r.status === 'LATE').length,
-      absent: rows.filter((r) => r.status === 'ABSENT').length,
-      excused: rows.filter((r) => r.status === 'EXCUSED').length,
-    }),
-    [rows],
+  const ensurePayload = useMemo(
+    () =>
+      activeTemplate
+        ? {
+            dayOfTheWeek: activeTemplate.dayOfTheWeek,
+            startTime: activeTemplate.startTime,
+            endTime: activeTemplate.endTime,
+            date: selectedDate,
+          }
+        : null,
+    [activeTemplate, selectedDate],
   )
 
-  const cls = classQuery.data
+  const ensuredLessonQuery = useEnsuredLesson(scope, classId, ensurePayload)
+  const lessonId = ensuredLessonQuery.data?.id ?? ''
+  const eventsQuery = useLessonEvents(scope, classId, lessonId)
+
+  const upsertEventMutation = useUpsertLessonEvent(scope, classId, lessonId)
+  const deleteEventMutation = useDeleteLessonEvent(scope, classId, lessonId)
+
+  const students = useMemo(
+    () => studentsQuery.data ?? [],
+    [studentsQuery.data],
+  )
+  const events = useMemo(() => eventsQuery.data ?? [], [eventsQuery.data])
+
+  const eventByStudentId = useMemo(() => {
+    const map = new Map<string, (typeof events)[number]>()
+    for (const evt of events) {
+      map.set(evt.studentId, evt)
+    }
+    return map
+  }, [events])
+
+  const summary = useMemo(() => {
+    let absent = 0
+    let late = 0
+    for (const evt of events) {
+      if (evt.type === 'ABSENT') absent += 1
+      else if (evt.type === 'LATE') late += 1
+    }
+    const present = Math.max(0, students.length - absent - late)
+    return { present, late, absent }
+  }, [events, students.length])
+
+  const allowedIsoDays = useMemo(
+    () => new Set(allTemplates.map((t) => t.dayOfTheWeek)),
+    [allTemplates],
+  )
+  const nextScheduledDate = useMemo(
+    () => findNextDateForIsoDays(selectedDate, allowedIsoDays),
+    [selectedDate, allowedIsoDays],
+  )
+
+  const handleSetEvent = async (studentId: string, type: LessonEventType) => {
+    setActionError(null)
+    try {
+      await upsertEventMutation.mutateAsync({ studentId, type })
+    } catch (error) {
+      setActionError(getErrorMessage(error))
+    }
+  }
+
+  const handleMarkPresent = async (eventId: number) => {
+    setActionError(null)
+    try {
+      await deleteEventMutation.mutateAsync(eventId)
+    } catch (error) {
+      setActionError(getErrorMessage(error))
+    }
+  }
+
+  const isMutating =
+    upsertEventMutation.isPending || deleteEventMutation.isPending
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="נוכחות ואירועי שיעור"
         subtitle={
-          cls ? `${cls.subject} · כיתה ${cls.name} · חדר ${cls.room}` : undefined
+          offering
+            ? `${offering.courseName} · ${offering.name} · ${offering.studentCount} תלמידים`
+            : undefined
         }
         actions={
           <div className="flex items-center gap-1.5">
@@ -153,46 +213,65 @@ export function TeacherClassAttendancePage() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setSelectedDate(getNearestSchoolDay())}
+              onClick={() => setSelectedDate(toIsoDate(new Date()))}
             >
-              יום לימודים קרוב
+              היום
             </Button>
           </div>
         }
       />
 
-      {lessonsQuery.isPending ? (
+      {actionError ? <AlertBanner tone="error">{actionError}</AlertBanner> : null}
+
+      {templatesQuery.isError ? (
+        <AlertBanner
+          tone="error"
+          title="שגיאה בטעינת מערכת השיעורים"
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void templatesQuery.refetch()}
+            >
+              נסה שוב
+            </Button>
+          }
+        >
+          {getErrorMessage(templatesQuery.error)}
+        </AlertBanner>
+      ) : templatesQuery.isPending ? (
         <div className="flex flex-col gap-2.5">
           {Array.from({ length: 4 }, (_, index) => (
             <Skeleton key={index} className="h-16 w-full rounded-card" />
           ))}
         </div>
-      ) : lessons.length === 0 ? (
+      ) : dayTemplates.length === 0 ? (
         <EmptyState
           icon={CalendarOff}
           title="אין שיעורים מתוכננים ביום זה"
-          description="לא נמצאו שיעורים עבור כיתה זו בתאריך שנבחר. ניתן לעבור לתאריך אחר כדי לדווח נוכחות ואירועי שיעור."
+          description="לא נמצאו תבניות שיעור עבור קבוצה זו ביום שנבחר. ניתן לעבור לתאריך אחר כדי לדווח נוכחות."
           action={
-            <Button
-              variant="secondary"
-              onClick={() => setSelectedDate(getNearestSchoolDay())}
-            >
-              מעבר ליום הלימודים הקרוב
-            </Button>
+            nextScheduledDate ? (
+              <Button
+                variant="secondary"
+                onClick={() => setSelectedDate(nextScheduledDate)}
+              >
+                מעבר לשיעור הקרוב ({nextScheduledDate})
+              </Button>
+            ) : undefined
           }
         />
       ) : (
         <>
-          {/* Lesson Slot Pills + Live Attendance Counters */}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2">
-              {lessons.map((lesson) => {
-                const isActive = lesson.id === activeLessonId
+              {dayTemplates.map((template, index) => {
+                const isActive = template.id === activeTemplate?.id
                 return (
                   <button
-                    key={lesson.id}
+                    key={template.id}
                     type="button"
-                    onClick={() => setSelectedLessonId(lesson.id)}
+                    onClick={() => setSelectedTemplateId(template.id)}
                     className={cn(
                       'inline-flex h-8.5 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium transition-colors',
                       isActive
@@ -200,9 +279,10 @@ export function TeacherClassAttendancePage() {
                         : 'border-border-input bg-canvas text-ink hover:bg-row-hover',
                     )}
                   >
-                    <span>שיעור {lesson.periodNumber}</span>
+                    <span>שיעור {index + 1}</span>
                     <span className="opacity-80" dir="ltr">
-                      {lesson.startTime}–{lesson.endTime}
+                      {formatTimeOnly(template.startTime)}–
+                      {formatTimeOnly(template.endTime)}
                     </span>
                   </button>
                 )
@@ -219,31 +299,49 @@ export function TeacherClassAttendancePage() {
               <span>
                 חיסורים: <strong className="text-ink">{summary.absent}</strong>
               </span>
-              {summary.excused > 0 ? (
-                <span>
-                  מאושרים:{' '}
-                  <strong className="text-ink">{summary.excused}</strong>
-                </span>
-              ) : null}
             </div>
           </div>
 
-          {/* Student Attendance List */}
-          {attendanceQuery.isPending ? (
+          {ensuredLessonQuery.isError ? (
+            <AlertBanner tone="error">
+              {getErrorMessage(ensuredLessonQuery.error)}
+            </AlertBanner>
+          ) : studentsQuery.isError ? (
+            <AlertBanner tone="error">
+              {getErrorMessage(studentsQuery.error)}
+            </AlertBanner>
+          ) : ensuredLessonQuery.isPending ||
+            studentsQuery.isPending ||
+            eventsQuery.isPending ? (
             <div className="flex flex-col gap-2.5">
               {Array.from({ length: 5 }, (_, index) => (
                 <Skeleton key={index} className="h-16 w-full rounded-card" />
               ))}
             </div>
+          ) : students.length === 0 ? (
+            <EmptyState
+              title="אין תלמידים רשומים בקבוצה"
+              description="טרם שויכו תלמידים לקבוצת לימוד זו."
+            />
           ) : (
             <div className="flex flex-col gap-2.5">
-              {rows.map((row) => {
-                const [first, ...rest] = row.fullName.split(' ')
-                const initials = getInitials(first, rest.join(' '))
+              {students.map((student) => {
+                const fullName = formatFullName(
+                  student.firstName,
+                  student.lastName,
+                )
+                const initials = getInitials(
+                  student.firstName,
+                  student.lastName,
+                )
+                const existingEvent = eventByStudentId.get(student.id)
+                const currentStatus = existingEvent
+                  ? existingEvent.type
+                  : 'PRESENT'
 
                 return (
                   <div
-                    key={row.studentId}
+                    key={student.id}
                     className="flex flex-col gap-3 rounded-card border border-border-card bg-canvas px-5 py-3.5 shadow-card"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -254,88 +352,118 @@ export function TeacherClassAttendancePage() {
                         >
                           {initials}
                         </span>
-                        <span className="truncate text-[15px] font-medium text-ink">
-                          {row.fullName}
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-medium text-ink">
+                            {fullName}
+                          </p>
+                          {student.homeroom ? (
+                            <p className="text-[12px] text-muted">
+                              כיתת אם: {student.homeroom}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <div
                           role="group"
-                          aria-label={`נוכחות עבור ${row.fullName}`}
+                          aria-label={`נוכחות עבור ${fullName}`}
                           className="flex items-center gap-1"
                         >
-                          {ATTENDANCE_OPTIONS.map((option) => {
-                            const isSelected = row.status === option.status
-                            return (
-                              <button
-                                key={option.status}
-                                type="button"
-                                aria-pressed={isSelected}
-                                onClick={() =>
-                                  updateAttendanceMutation.mutate({
-                                    studentId: row.studentId,
-                                    status: option.status,
-                                  })
-                                }
-                                className={cn(
-                                  'h-8 rounded-control border px-2.5 text-[12px] font-medium transition-colors',
-                                  isSelected
-                                    ? option.activeClass
-                                    : 'border-border-input bg-canvas text-muted hover:bg-row-hover hover:text-ink',
-                                )}
-                              >
-                                {option.label}
-                              </button>
-                            )
-                          })}
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-pressed={currentStatus === 'PRESENT'}
+                            onClick={() => {
+                              if (existingEvent) {
+                                void handleMarkPresent(existingEvent.id)
+                              }
+                            }}
+                            className={cn(
+                              'h-8 rounded-control border px-2.5 text-[12px] font-medium transition-colors',
+                              currentStatus === 'PRESENT'
+                                ? 'border-status-active-dot/40 bg-status-active-bg text-status-active-text'
+                                : 'border-border-input bg-canvas text-muted hover:bg-row-hover hover:text-ink',
+                            )}
+                          >
+                            נוכח
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-pressed={currentStatus === 'LATE'}
+                            onClick={() =>
+                              void handleSetEvent(student.id, 'LATE')
+                            }
+                            className={cn(
+                              'h-8 rounded-control border px-2.5 text-[12px] font-medium transition-colors',
+                              currentStatus === 'LATE'
+                                ? 'border-status-pending-dot/40 bg-status-pending-bg text-status-pending-text'
+                                : 'border-border-input bg-canvas text-muted hover:bg-row-hover hover:text-ink',
+                            )}
+                          >
+                            איחור
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-pressed={currentStatus === 'ABSENT'}
+                            onClick={() =>
+                              void handleSetEvent(student.id, 'ABSENT')
+                            }
+                            className={cn(
+                              'h-8 rounded-control border px-2.5 text-[12px] font-medium transition-colors',
+                              currentStatus === 'ABSENT'
+                                ? 'border-status-rejected-dot/40 bg-status-rejected-bg text-status-rejected-text'
+                                : 'border-border-input bg-canvas text-muted hover:bg-row-hover hover:text-ink',
+                            )}
+                          >
+                            חיסור
+                          </button>
                         </div>
 
                         <AddLessonEventPopover
-                          studentName={row.fullName}
-                          onAdd={(payload) =>
-                            addEventMutation.mutate({
-                              studentId: row.studentId,
-                              ...payload,
-                            })
+                          studentName={fullName}
+                          currentType={existingEvent?.type}
+                          disabled={isMutating}
+                          onSelect={(type) =>
+                            void handleSetEvent(student.id, type)
                           }
                         />
                       </div>
                     </div>
 
-                    {row.events.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5 border-t border-border-divider pt-2.5">
-                        {row.events.map((evt) => (
-                          <span
-                            key={evt.id}
-                            className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium',
-                              evt.type === 'GOOD_WORD'
-                                ? 'bg-status-active-bg text-status-active-text'
-                                : evt.type === 'DISRUPTION'
-                                  ? 'bg-status-rejected-bg text-status-rejected-text'
-                                  : 'bg-status-pending-bg text-status-pending-text',
-                            )}
-                          >
-                            <span>
-                              {evt.label}
-                              {evt.note ? ` — ${evt.note}` : ''}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`הסרת אירוע ${evt.label}`}
-                              onClick={() =>
-                                removeEventMutation.mutate({
-                                  studentId: row.studentId,
-                                  eventId: evt.id,
-                                })
-                              }
-                              className="inline-flex size-4 items-center justify-center rounded-full hover:bg-black/10"
-                            >
-                              <X size={11} strokeWidth={2} aria-hidden="true" />
-                            </button>
+                    {existingEvent ? (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-border-divider pt-2.5">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium',
+                            existingEvent.type === 'ABSENT'
+                              ? 'bg-status-rejected-bg text-status-rejected-text'
+                              : 'bg-status-pending-bg text-status-pending-text',
+                          )}
+                        >
+                          <span>
+                            {LESSON_EVENT_TYPE_LABELS[existingEvent.type]}
                           </span>
-                        ))}
+                          <button
+                            type="button"
+                            aria-label="הסרת אירוע והחזרה לנוכח"
+                            disabled={isMutating}
+                            onClick={() =>
+                              void handleMarkPresent(existingEvent.id)
+                            }
+                            className="inline-flex size-4 items-center justify-center rounded-full hover:bg-black/10"
+                          >
+                            <X size={11} strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        </span>
+
+                        {existingEvent.isJustified ? (
+                          <StatusBadge tone="active" label="מוצדק" withDot />
+                        ) : null}
                       </div>
                     ) : null}
                   </div>

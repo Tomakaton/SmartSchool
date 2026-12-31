@@ -255,7 +255,7 @@ export function AppRouter() {
             element={<TeacherJustificationsPage />}
           />
           <Route
-            path="justifications/:requestId"
+            path="justifications/:offeringId/:requestId"
             element={<TeacherJustificationDetailPage />}
           />
         </Route>

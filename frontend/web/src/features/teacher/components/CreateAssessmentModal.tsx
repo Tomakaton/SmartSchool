@@ -1,29 +1,43 @@
+import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useCreateClassAssessment } from '@/features/teacher/queries'
-import type { AssessmentType } from '@/features/teacher/types'
-import { Button, FormField, Input, Modal, Select } from '@/shared/ui'
-
-const ASSESSMENT_TYPE_OPTIONS = [
-  { value: 'EXAM', label: 'מבחן' },
-  { value: 'QUIZ', label: 'בוחן' },
-  { value: 'ASSIGNMENT', label: 'עבודה' },
-  { value: 'PROJECT', label: 'פרויקט' },
-]
+import { useCreateOfferingAssessment } from '@/features/teacher/queries'
+import { useTeacherScope } from '@/features/teacher/useTeacherScope'
+import {
+  applyApiFieldErrors,
+  getErrorMessage,
+  type AssessmentType,
+} from '@/shared/api'
+import { AlertBanner, Button, FormField, Input, Modal, Select } from '@/shared/ui'
+import { ASSESSMENT_TYPE_OPTIONS } from '@/shared/utils/enums'
 
 const createAssessmentSchema = z.object({
-  title: z
+  name: z
     .string()
     .trim()
     .min(1, 'יש להזין שם הערכה')
-    .max(120, 'שם ההערכה יכול להכיל עד 120 תווים'),
-  type: z.enum(['EXAM', 'QUIZ', 'ASSIGNMENT', 'PROJECT']),
-  date: z.string().min(1, 'יש לבחור תאריך'),
-  weightPercent: z
+    .max(200, 'שם ההערכה יכול להכיל עד 200 תווים'),
+  type: z.enum([
+    'TEST',
+    'QUIZ',
+    'PROJECT',
+    'HOMEWORK',
+    'EXAM',
+    'LAB',
+    'PARTICIPATION',
+    'OTHER',
+  ]),
+  weight: z
     .number({ message: 'יש להזין משקל מספרי' })
+    .int('המשקל חייב להיות מספר שלם')
     .min(1, 'המשקל חייב להיות לפחות 1%')
     .max(100, 'המשקל לא יכול לעלות על 100%'),
+  maxScore: z
+    .number({ message: 'יש להזין ציון מרבי' })
+    .int('הציון המרבי חייב להיות מספר שלם')
+    .min(1, 'הציון המרבי חייב להיות לפחות 1'),
+  isExternal: z.boolean(),
 })
 
 type CreateAssessmentValues = z.infer<typeof createAssessmentSchema>
@@ -32,7 +46,7 @@ export interface CreateAssessmentModalProps {
   classId: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  onCreated?: (title: string) => void
+  onCreated?: (name: string) => void
 }
 
 export function CreateAssessmentModal({
@@ -41,40 +55,61 @@ export function CreateAssessmentModal({
   onOpenChange,
   onCreated,
 }: CreateAssessmentModalProps) {
-  const createMutation = useCreateClassAssessment(classId)
+  const { scope } = useTeacherScope()
+  const createMutation = useCreateOfferingAssessment(scope, classId)
+  const [serverError, setServerError] = useState<string | null>(null)
 
   const {
     register,
     control,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<CreateAssessmentValues>({
     resolver: zodResolver(createAssessmentSchema),
     defaultValues: {
-      title: '',
-      type: 'EXAM',
-      date: new Date().toISOString().slice(0, 10),
-      weightPercent: 25,
+      name: '',
+      type: 'TEST',
+      weight: 25,
+      maxScore: 100,
+      isExternal: false,
     },
   })
 
   const handleClose = (nextOpen: boolean) => {
     if (!nextOpen) {
       reset()
+      setServerError(null)
     }
     onOpenChange(nextOpen)
   }
 
   const onSubmit = async (values: CreateAssessmentValues) => {
-    const created = await createMutation.mutateAsync({
-      title: values.title,
-      type: values.type as AssessmentType,
-      date: values.date,
-      weightPercent: values.weightPercent,
-    })
-    onCreated?.(created.title)
-    handleClose(false)
+    setServerError(null)
+    try {
+      const created = await createMutation.mutateAsync({
+        name: values.name,
+        type: values.type as AssessmentType,
+        weight: values.weight,
+        maxScore: values.maxScore,
+        isExternal: values.isExternal,
+      })
+      onCreated?.(created.name)
+      handleClose(false)
+    } catch (error) {
+      applyApiFieldErrors(error, (field, message) => {
+        if (
+          field === 'name' ||
+          field === 'type' ||
+          field === 'weight' ||
+          field === 'maxScore'
+        ) {
+          setError(field, { message })
+        }
+      })
+      setServerError(getErrorMessage(error))
+    }
   }
 
   return (
@@ -82,7 +117,7 @@ export function CreateAssessmentModal({
       open={open}
       onOpenChange={handleClose}
       title="הוספת הערכה חדשה"
-      description="לאחר היצירה ניתן להזין ציונים והערות לכל תלמיד בכיתה"
+      description="לאחר היצירה ניתן להזין ציונים לכל תלמיד ולפרסם את ההערכה"
       size="md"
       footer={
         <>
@@ -105,47 +140,51 @@ export function CreateAssessmentModal({
         className="flex flex-col gap-4"
         noValidate
       >
+        {serverError ? (
+          <AlertBanner tone="error">{serverError}</AlertBanner>
+        ) : null}
+
         <FormField
           label="שם ההערכה"
-          htmlFor="asm-title"
+          htmlFor="asm-name"
           required
-          error={errors.title?.message}
+          error={errors.name?.message}
         >
           <Input
-            id="asm-title"
+            id="asm-name"
             placeholder="לדוגמה: בוחן בנושא נגזרות"
-            hasError={Boolean(errors.title)}
-            {...register('title')}
+            hasError={Boolean(errors.name)}
+            {...register('name')}
+          />
+        </FormField>
+
+        <FormField
+          label="סוג הערכה"
+          htmlFor="asm-type"
+          required
+          error={errors.type?.message}
+        >
+          <Controller
+            name="type"
+            control={control}
+            render={({ field }) => (
+              <Select
+                id="asm-type"
+                value={field.value}
+                onValueChange={field.onChange}
+                options={ASSESSMENT_TYPE_OPTIONS}
+                hasError={Boolean(errors.type)}
+              />
+            )}
           />
         </FormField>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField
-            label="סוג הערכה"
-            htmlFor="asm-type"
-            required
-            error={errors.type?.message}
-          >
-            <Controller
-              name="type"
-              control={control}
-              render={({ field }) => (
-                <Select
-                  id="asm-type"
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  options={ASSESSMENT_TYPE_OPTIONS}
-                  hasError={Boolean(errors.type)}
-                />
-              )}
-            />
-          </FormField>
-
-          <FormField
             label="משקל (%)"
             htmlFor="asm-weight"
             required
-            error={errors.weightPercent?.message}
+            error={errors.weight?.message}
           >
             <Input
               id="asm-weight"
@@ -154,25 +193,37 @@ export function CreateAssessmentModal({
               max={100}
               dir="ltr"
               className="text-start"
-              hasError={Boolean(errors.weightPercent)}
-              {...register('weightPercent', { valueAsNumber: true })}
+              hasError={Boolean(errors.weight)}
+              {...register('weight', { valueAsNumber: true })}
+            />
+          </FormField>
+
+          <FormField
+            label="ציון מרבי"
+            htmlFor="asm-max-score"
+            required
+            error={errors.maxScore?.message}
+          >
+            <Input
+              id="asm-max-score"
+              type="number"
+              min={1}
+              dir="ltr"
+              className="text-start"
+              hasError={Boolean(errors.maxScore)}
+              {...register('maxScore', { valueAsNumber: true })}
             />
           </FormField>
         </div>
 
-        <FormField
-          label="תאריך ההערכה"
-          htmlFor="asm-date"
-          required
-          error={errors.date?.message}
-        >
-          <Input
-            id="asm-date"
-            type="date"
-            hasError={Boolean(errors.date)}
-            {...register('date')}
+        <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-[14px] text-ink">
+          <input
+            type="checkbox"
+            className="size-4 rounded-xs accent-primary"
+            {...register('isExternal')}
           />
-        </FormField>
+          <span>הערכה חיצונית (לדוגמה: בחינת בגרות)</span>
+        </label>
       </form>
     </Modal>
   )
