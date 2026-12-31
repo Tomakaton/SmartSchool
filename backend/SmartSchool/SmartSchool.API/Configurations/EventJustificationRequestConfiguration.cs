@@ -31,6 +31,11 @@ public class EventJustificationRequestConfiguration : IEntityTypeConfiguration<E
         builder.HasIndex(request => request.LessonEventId)
             .HasDatabaseName("IX_EventJustificationRequests_LessonEventId");
 
+        builder.HasIndex(request => request.LessonEventId)
+            .IsUnique()
+            .HasFilter("\"WasHandled\" = FALSE")
+            .HasDatabaseName("IX_EventJustificationRequests_LessonEventId_Pending");
+
         builder.HasIndex(request => request.UserId)
             .HasDatabaseName("IX_EventJustificationRequests_UserId");
 

@@ -22,6 +22,7 @@ using SmartSchool.API.Services.Institutions;
 using SmartSchool.API.Services.Offerings;
 using SmartSchool.API.Services.People;
 using SmartSchool.API.Services.Scheduling;
+using SmartSchool.API.Services.Student;
 using SmartSchool.API.Services.Teacher;
 using SmartSchool.API.Services.Users;
 
@@ -78,6 +79,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITeacherAttendanceService, TeacherAttendanceService>();
         services.AddScoped<ITeacherJustificationService, TeacherJustificationService>();
         services.AddScoped<ITeacherGradebookService, TeacherGradebookService>();
+        services.AddScoped<IParentPortalService, ParentPortalService>();
+        services.AddScoped<IStudentPortalService, StudentPortalService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
