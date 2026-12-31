@@ -1,3 +1,8 @@
+export {
+  AlertBanner,
+  type AlertBannerProps,
+  type AlertBannerTone,
+} from './AlertBanner'
 export { Button, type ButtonProps } from './Button'
 export {
   ClickableCardList,
