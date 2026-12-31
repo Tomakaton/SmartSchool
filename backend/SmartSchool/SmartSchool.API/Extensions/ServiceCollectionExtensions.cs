@@ -19,6 +19,7 @@ using SmartSchool.API.Services.Courses;
 using SmartSchool.API.Services.Facilities;
 using SmartSchool.API.Services.Homerooms;
 using SmartSchool.API.Services.Institutions;
+using SmartSchool.API.Services.Offerings;
 using SmartSchool.API.Services.People;
 using SmartSchool.API.Services.Users;
 
@@ -68,6 +69,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IInstitutionUserService, InstitutionUserService>();
         services.AddScoped<IStudentParentService, StudentParentService>();
         services.AddScoped<IHomeroomService, HomeroomService>();
+        services.AddScoped<ICourseOfferingService, CourseOfferingService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();

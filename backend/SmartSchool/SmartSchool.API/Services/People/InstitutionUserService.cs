@@ -632,6 +632,47 @@ public sealed class InstitutionUserService(
                     dbContext.HomeroomAssignments.Remove(assignment);
                 }
             }
+
+            var openEnrollments = await dbContext.Enrollments
+                .Where(enrollment =>
+                    enrollment.StudentUserId == userId
+                    && enrollment.CourseOffering.InstitutionId == institutionId
+                    && (enrollment.EnrolledTo == null || enrollment.EnrolledTo >= today))
+                .ToListAsync(cancellationToken);
+
+            foreach (var enrollment in openEnrollments)
+            {
+                if (enrollment.EnrolledFrom < today)
+                {
+                    enrollment.EnrolledTo = today.AddDays(-1);
+                    enrollment.Status = EnrollmentStatus.Ended;
+                }
+                else
+                {
+                    dbContext.Enrollments.Remove(enrollment);
+                }
+            }
+        }
+        else if (roleName == RoleNames.Teacher)
+        {
+            var openInstructorAssignments = await dbContext.CourseInstructors
+                .Where(assignment =>
+                    assignment.InstructorUserId == userId
+                    && assignment.CourseOffering.InstitutionId == institutionId
+                    && (assignment.ValidTo == null || assignment.ValidTo >= today))
+                .ToListAsync(cancellationToken);
+
+            foreach (var assignment in openInstructorAssignments)
+            {
+                if (assignment.ValidFrom is null || assignment.ValidFrom < today)
+                {
+                    assignment.ValidTo = today.AddDays(-1);
+                }
+                else
+                {
+                    dbContext.CourseInstructors.Remove(assignment);
+                }
+            }
         }
     }
 

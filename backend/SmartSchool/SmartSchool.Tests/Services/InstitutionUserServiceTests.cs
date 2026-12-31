@@ -460,6 +460,63 @@ public class InstitutionUserServiceTests
         });
     }
 
+    [Test]
+    public async Task RemoveUserRoleAsync_CascadesToEnrollmentsAndCourseInstructors()
+    {
+        var admin = (await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("admin2@example.com", "Admin", "Two", RoleNames.InstitutionAdmin))).Value!;
+        var teacher = (await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("teach@example.com", "Albert", "Einstein", RoleNames.Teacher))).Value!;
+        var student = (await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("stud2@example.com", "Marie", "Curie", RoleNames.Student))).Value!;
+
+        var year = new AcademicYear { InstitutionId = _schoolA.Id, Name = "2026-2027", StartDate = new(2026, 9, 1), EndDate = new(2027, 6, 30), IsCurrent = true };
+        var course = new Course { InstitutionId = _schoolA.Id, Name = "Physics", GradeLevel = 12, DefaultUnits = 5, IsActive = true };
+        _dbContext.AcademicYears.Add(year);
+        _dbContext.Courses.Add(course);
+        await _dbContext.SaveChangesAsync();
+
+        var term = new Term { AcademicYearId = year.Id, Name = "Fall 2026", StartDate = new(2026, 9, 1), EndDate = new(2027, 1, 31), IsActive = true };
+        _dbContext.Terms.Add(term);
+        await _dbContext.SaveChangesAsync();
+
+        var offering = new CourseOffering { InstitutionId = _schoolA.Id, CourseId = course.Id, TermId = term.Id, Name = "Physics A", GradeLevel = 12, Units = 5 };
+        _dbContext.CourseOfferings.Add(offering);
+        await _dbContext.SaveChangesAsync();
+
+        var yesterday = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime).AddDays(-1);
+        _dbContext.CourseInstructors.Add(new CourseInstructor
+        {
+            CourseOfferingId = offering.Id,
+            InstructorUserId = teacher.UserId,
+            InstructorRole = InstructorRole.Primary,
+            ValidFrom = yesterday
+        });
+        _dbContext.Enrollments.Add(new Enrollment
+        {
+            CourseOfferingId = offering.Id,
+            StudentUserId = student.UserId,
+            Status = EnrollmentStatus.Active,
+            EnrolledFrom = yesterday
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var removeTeacher = await _service.RemoveUserRoleAsync(_schoolA.Id, admin.UserId, teacher.UserId, RoleNames.Teacher);
+        var removeStudent = await _service.RemoveUserRoleAsync(_schoolA.Id, admin.UserId, student.UserId, RoleNames.Student);
+
+        var instructorRow = await _dbContext.CourseInstructors.SingleAsync(i => i.InstructorUserId == teacher.UserId);
+        var enrollmentRow = await _dbContext.Enrollments.SingleAsync(e => e.StudentUserId == student.UserId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(removeTeacher.Succeeded, Is.True, removeTeacher.Error);
+            Assert.That(removeStudent.Succeeded, Is.True, removeStudent.Error);
+            Assert.That(instructorRow.ValidTo, Is.EqualTo(yesterday));
+            Assert.That(enrollmentRow.EnrolledTo, Is.EqualTo(yesterday));
+            Assert.That(enrollmentRow.Status, Is.EqualTo(EnrollmentStatus.Ended));
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,
