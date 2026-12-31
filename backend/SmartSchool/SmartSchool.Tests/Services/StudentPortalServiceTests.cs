@@ -176,6 +176,51 @@ public class StudentPortalServiceTests
         });
     }
 
+    [Test]
+    public async Task GradesAndFinalOutcomes_ReturnPublishedOnlyGradesAndAllOutcomeVersions()
+    {
+        var offering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _currentTerm.Id, Name = "Math A", GradeLevel = 12, Units = 5 };
+        _dbContext.CourseOfferings.Add(offering);
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.CourseInstructors.Add(new CourseInstructor { CourseOfferingId = offering.Id, InstructorUserId = _teacher.Id, InstructorRole = InstructorRole.Primary });
+        var published = new Assessment { CourseOfferingId = offering.Id, Name = "Midterm Exam", Type = AssessmentType.Test, Weight = 40, MaxScore = 100, IsPublished = true, PublishedAt = FixedUtcNow.UtcDateTime };
+        var unpublished = new Assessment { CourseOfferingId = offering.Id, Name = "Draft Final", Type = AssessmentType.Exam, Weight = 60, MaxScore = 100, IsPublished = false };
+        _dbContext.Assessments.AddRange(published, unpublished);
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.AssessmentResults.AddRange(
+            new AssessmentResult { AssessmentId = published.Id, StudentUserId = _student.Id, RawScore = 98, RecordedAt = FixedUtcNow.UtcDateTime, RecordedByUserId = _teacher.Id },
+            new AssessmentResult { AssessmentId = unpublished.Id, StudentUserId = _student.Id, RawScore = 50, RecordedAt = FixedUtcNow.UtcDateTime, RecordedByUserId = _teacher.Id });
+        _dbContext.FinalOutcomes.AddRange(
+            new FinalOutcome { CourseOfferingId = offering.Id, StudentUserId = _student.Id, FinalScore = 88, Version = 1, CalculatedAt = FixedUtcNow.UtcDateTime.AddDays(-1), IsFinal = false },
+            new FinalOutcome { CourseOfferingId = offering.Id, StudentUserId = _student.Id, FinalScore = 91, Version = 2, CalculatedAt = FixedUtcNow.UtcDateTime, IsFinal = false });
+        await _dbContext.SaveChangesAsync();
+
+        var gradesSelf = await _service.GetGradesAsync(_school.Id, _student.Id, _student.Id, 1, 20);
+        var gradesParent = await _service.GetGradesAsync(_school.Id, _linkedParent.Id, _student.Id, 1, 20);
+        var gradesStranger = await _service.GetGradesAsync(_school.Id, _unlinkedParent.Id, _student.Id, 1, 20);
+        var outcomesParent = await _service.GetFinalOutcomesAsync(_school.Id, _linkedParent.Id, _student.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(gradesSelf.Succeeded, Is.True, gradesSelf.Error);
+            Assert.That(gradesSelf.Value!.Total, Is.EqualTo(1));
+            Assert.That(gradesSelf.Value.Items[0].Score, Is.EqualTo(98));
+            Assert.That(gradesSelf.Value.Items[0].Assessment.Name, Is.EqualTo("Midterm Exam"));
+            Assert.That(gradesSelf.Value.Items[0].Assessment.InstructorName, Is.EqualTo("Albert Einstein"));
+            Assert.That(gradesParent.Succeeded, Is.True);
+            Assert.That(gradesParent.Value!.Total, Is.EqualTo(1));
+            Assert.That(gradesStranger.Succeeded, Is.False);
+            Assert.That(gradesStranger.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+            Assert.That(outcomesParent.Succeeded, Is.True);
+            Assert.That(outcomesParent.Value, Has.Count.EqualTo(2));
+            Assert.That(outcomesParent.Value![0].Version, Is.EqualTo(2));
+            Assert.That(outcomesParent.Value[0].FinalScore, Is.EqualTo(91));
+            Assert.That(outcomesParent.Value[1].Version, Is.EqualTo(1));
+        });
+    }
+
     private static User CreateUser(
         string email,
         string firstName,

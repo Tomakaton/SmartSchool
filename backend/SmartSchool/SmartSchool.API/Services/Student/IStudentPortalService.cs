@@ -30,4 +30,18 @@ public interface IStudentPortalService
         long eventId,
         SubmitJustificationRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResponse<StudentGradeResponse>>> GetGradesAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<StudentFinalOutcomeResponse>>> GetFinalOutcomesAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        CancellationToken cancellationToken = default);
 }

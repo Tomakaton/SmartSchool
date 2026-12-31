@@ -236,6 +236,120 @@ public sealed class StudentPortalService(
             justificationRequest.WasHandled));
     }
 
+    /// <inheritdoc />
+    public async Task<Result<PagedResponse<StudentGradeResponse>>> GetGradesAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var (today, accessError) = await ResolveAndAuthorizeAccessAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            allowParent: true,
+            cancellationToken);
+        if (accessError is not null)
+        {
+            return Result<PagedResponse<StudentGradeResponse>>.Failure(accessError.Error!, accessError.ErrorKind);
+        }
+
+        var query = dbContext.AssessmentResults
+            .AsNoTracking()
+            .Where(result =>
+                result.StudentUserId == studentId
+                && result.Assessment.CourseOffering.InstitutionId == institutionId
+                && result.Assessment.IsPublished);
+
+        var total = await query.CountAsync(cancellationToken);
+        if (!PaginationDefaults.TryGetOffset(page, limit, total, out var offset, out var normalizedLimit))
+        {
+            return Result<PagedResponse<StudentGradeResponse>>.Success(
+                new PagedResponse<StudentGradeResponse>(total, []));
+        }
+
+        var rows = await query
+            .OrderByDescending(result => result.RecordedAt)
+            .ThenBy(result => result.Id)
+            .Skip(offset)
+            .Take(normalizedLimit)
+            .Select(result => new
+            {
+                result.Id,
+                Score = result.RawScore,
+                AssessmentId = result.AssessmentId,
+                result.Assessment.Name,
+                result.Assessment.Type,
+                result.Assessment.Weight,
+                result.Assessment.MaxScore,
+                OfferingId = result.Assessment.CourseOfferingId,
+                CourseName = result.Assessment.CourseOffering.Course.Name
+            })
+            .ToListAsync(cancellationToken);
+
+        var instructorNames = await LoadPrimaryInstructorNamesByOfferingAsync(
+            rows.Select(row => row.OfferingId).Distinct().ToList(),
+            today,
+            cancellationToken);
+
+        var items = rows
+            .Select(row => new StudentGradeResponse(
+                row.Id,
+                row.Score,
+                new StudentGradeAssessmentResponse(
+                    row.AssessmentId,
+                    row.Name,
+                    row.Type,
+                    row.Weight,
+                    row.MaxScore,
+                    row.CourseName,
+                    instructorNames.GetValueOrDefault(row.OfferingId, string.Empty))))
+            .ToList();
+
+        return Result<PagedResponse<StudentGradeResponse>>.Success(
+            new PagedResponse<StudentGradeResponse>(total, items));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<StudentFinalOutcomeResponse>>> GetFinalOutcomesAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, accessError) = await ResolveAndAuthorizeAccessAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            allowParent: true,
+            cancellationToken);
+        if (accessError is not null)
+        {
+            return Result<IReadOnlyList<StudentFinalOutcomeResponse>>.Failure(accessError.Error!, accessError.ErrorKind);
+        }
+
+        IReadOnlyList<StudentFinalOutcomeResponse> outcomes = await dbContext.FinalOutcomes
+            .AsNoTracking()
+            .Where(outcome =>
+                outcome.StudentUserId == studentId
+                && outcome.CourseOffering.InstitutionId == institutionId)
+            .OrderBy(outcome => outcome.CourseOffering.Course.Name)
+            .ThenBy(outcome => outcome.CourseOfferingId)
+            .ThenByDescending(outcome => outcome.Version)
+            .Select(outcome => new StudentFinalOutcomeResponse(
+                outcome.CourseOfferingId,
+                outcome.CourseOffering.Course.Name,
+                outcome.FinalScore,
+                outcome.Version,
+                outcome.CalculatedAt,
+                outcome.IsFinal))
+            .ToListAsync(cancellationToken);
+
+        return Result<IReadOnlyList<StudentFinalOutcomeResponse>>.Success(outcomes);
+    }
+
     private async Task<(DateOnly Today, Result? Error)> ResolveAndAuthorizeAccessAsync(
         Guid institutionId,
         Guid callerUserId,

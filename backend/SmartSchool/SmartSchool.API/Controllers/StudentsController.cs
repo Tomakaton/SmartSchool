@@ -102,4 +102,62 @@ public class StudentsController(IStudentPortalService studentPortalService) : Ap
 
         return StatusCode(StatusCodes.Status201Created, result.Value);
     }
+
+    /// <summary>Returns paginated published assessment grades for the student.</summary>
+    [Authorize(Policy = PolicyNames.StudentOrParent)]
+    [HttpGet("grades")]
+    public async Task<ActionResult<PagedResponse<StudentGradeResponse>>> GetGrades(
+        Guid institutionId,
+        Guid studentId,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await studentPortalService.GetGradesAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            page,
+            limit,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Returns calculated final outcomes (including superseded versions) for the student.</summary>
+    [Authorize(Policy = PolicyNames.StudentOrParent)]
+    [HttpGet("final-outcomes")]
+    public async Task<ActionResult<IReadOnlyList<StudentFinalOutcomeResponse>>> GetFinalOutcomes(
+        Guid institutionId,
+        Guid studentId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await studentPortalService.GetFinalOutcomesAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
 }
