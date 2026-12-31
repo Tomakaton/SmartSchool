@@ -100,8 +100,8 @@ export function LoginPage() {
               id="login-email"
               type="email"
               autoComplete="username"
-              dir="ltr"
-              className="text-start"
+              dir="auto"
+              className="text-right placeholder:text-right"
               placeholder="האימייל שלך..."
               hasError={Boolean(errors.identifier)}
               {...register('identifier')}
@@ -109,7 +109,7 @@ export function LoginPage() {
           </FormField>
 
           <FormField
-            label="סיסמא"
+            label="סיסמה"
             htmlFor="login-password"
             error={errors.password?.message}
           >
@@ -117,7 +117,7 @@ export function LoginPage() {
               id="login-password"
               type="password"
               autoComplete="current-password"
-              placeholder="הסיסמא שלך..."
+              placeholder="הסיסמה שלך..."
               hasError={Boolean(errors.password)}
               {...register('password')}
             />

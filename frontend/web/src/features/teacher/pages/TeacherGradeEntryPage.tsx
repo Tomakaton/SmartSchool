@@ -385,8 +385,11 @@ export function TeacherGradeEntryPage() {
           title="ההערכה לא נמצאה"
           description="ייתכן שההערכה הוסרה או שהקישור שגוי."
           action={
-            <Link to={`/teacher/classes/${classId}/assessments`}>
-              <Button variant="secondary">חזרה לרשימת ההערכות</Button>
+            <Link
+              to={`/teacher/classes/${classId}/assessments`}
+              className="inline-flex h-9.5 items-center justify-center rounded-control border border-border-input bg-canvas px-4 text-[14px] font-medium text-ink transition-colors duration-150 hover:border-border-card-hover hover:bg-row-hover"
+            >
+              חזרה לרשימת ההערכות
             </Link>
           }
         />

@@ -1,6 +1,5 @@
 import { CheckCircle2 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
-import { Button } from '@/shared/ui'
 
 interface ConfirmationState {
   institutionName?: string
@@ -43,8 +42,11 @@ export function RegisterInstitutionConfirmationPage() {
         ) : null}
 
         <div className="mt-8">
-          <Link to="/login">
-            <Button variant="secondary">חזרה למסך ההתחברות</Button>
+          <Link
+            to="/login"
+            className="inline-flex h-9.5 items-center justify-center rounded-control border border-border-input bg-canvas px-4 text-[14px] font-medium text-ink transition-colors duration-150 hover:border-border-card-hover hover:bg-row-hover"
+          >
+            חזרה למסך ההתחברות
           </Link>
         </div>
       </div>

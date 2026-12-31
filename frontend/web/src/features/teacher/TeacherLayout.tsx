@@ -10,7 +10,7 @@ import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
 import { useAuth } from '@/app/authContextValue'
 import { AccountSettingsModal } from '@/features/auth/components/AccountSettingsModal'
 import { AppShell, type NavItemConfig } from '@/shared/layout'
-import { Button, EmptyState } from '@/shared/ui'
+import { EmptyState } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
 import { formatFullName } from '@/shared/utils/formatters'
 import {
@@ -169,8 +169,11 @@ export function TeacherLayout() {
             title="לא נמצא שיוך פעיל כמורה"
             description="לחשבון המחובר אין כרגע הרשאת מורה (TEACHER) פעילה במוסד חינוך."
             action={
-              <Link to="/portal">
-                <Button variant="secondary">חזרה לבחירת פורטל</Button>
+              <Link
+                to="/portal"
+                className="inline-flex h-9.5 items-center justify-center rounded-control border border-border-input bg-canvas px-4 text-[14px] font-medium text-ink transition-colors duration-150 hover:border-border-card-hover hover:bg-row-hover"
+              >
+                חזרה לבחירת פורטל
               </Link>
             }
           />
