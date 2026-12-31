@@ -72,7 +72,7 @@ public class CourseOfferingsController(ICourseOfferingService courseOfferingServ
 
         if (!result.Succeeded)
         {
-            return FailureProblem(result.Error, result.ErrorKind);
+            return FailureProblem(result.Error, result.ErrorKind, result.Conflicts);
         }
 
         return StatusCode(StatusCodes.Status201Created, result.Value);
@@ -96,7 +96,7 @@ public class CourseOfferingsController(ICourseOfferingService courseOfferingServ
 
         if (!result.Succeeded)
         {
-            return FailureProblem(result.Error, result.ErrorKind);
+            return FailureProblem(result.Error, result.ErrorKind, result.Conflicts);
         }
 
         return NoContent();

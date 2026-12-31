@@ -5,6 +5,8 @@ using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
 using SmartSchool.API.Services.Offerings;
+using SmartSchool.API.Services.Scheduling;
+using SmartSchool.Domain.Scheduling;
 using SmartSchool.Tests.TestHelpers;
 
 namespace SmartSchool.Tests.Services;
@@ -36,7 +38,7 @@ public class CourseOfferingServiceTests
 
         _dbContext = new ApplicationDbContext(options);
         _timeProvider = new FixedTimeProvider(FixedUtcNow);
-        _service = new CourseOfferingService(_dbContext, _timeProvider);
+        _service = new CourseOfferingService(_dbContext, new ScheduleSnapshotLoader(_dbContext), _timeProvider);
 
         var teacherRole = new Role { Name = RoleNames.Teacher, IsActive = true };
         var studentRole = new Role { Name = RoleNames.Student, IsActive = true };
@@ -143,6 +145,50 @@ public class CourseOfferingServiceTests
             Assert.That(studentsBefore.Value!.Total, Is.EqualTo(1));
             Assert.That(unenrolled.Succeeded, Is.True, unenrolled.Error);
             Assert.That(studentsAfter.Value!.Total, Is.EqualTo(0));
+        });
+    }
+
+    [Test]
+    public async Task AssignInstructorAsync_WhenScheduleOverlapsAnotherOffering_ReturnsConflictWithDetails()
+    {
+        var offering1 = (await _service.CreateOfferingAsync(
+            _schoolA.Id,
+            new CreateCourseOfferingRequest(_activeCourseA.Id, _termA.Id, "Math A", 12, 5))).Value!;
+        var offering2 = (await _service.CreateOfferingAsync(
+            _schoolA.Id,
+            new CreateCourseOfferingRequest(_activeCourseA.Id, _termA.Id, "Math B", 12, 5))).Value!;
+
+        var building = new Building { InstitutionId = _schoolA.Id, Name = "Main" };
+        _dbContext.Buildings.Add(building);
+        await _dbContext.SaveChangesAsync();
+
+        var room1 = new Room { BuildingId = building.Id, RoomNumber = "101", Capacity = 30 };
+        var room2 = new Room { BuildingId = building.Id, RoomNumber = "102", Capacity = 30 };
+        _dbContext.Rooms.AddRange(room1, room2);
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.LessonTemplates.AddRange(
+            new LessonTemplate { CourseOfferingId = offering1.Id, RoomId = room1.Id, DayOfWeek = 1, StartTime = new(8, 0), EndTime = new(9, 30), IsActive = true },
+            new LessonTemplate { CourseOfferingId = offering2.Id, RoomId = room2.Id, DayOfWeek = 1, StartTime = new(9, 0), EndTime = new(10, 30), IsActive = true });
+        await _dbContext.SaveChangesAsync();
+
+        var firstAssign = await _service.AssignInstructorAsync(
+            _schoolA.Id,
+            offering1.Id,
+            new AssignCourseInstructorRequest(_teacherA.Id, InstructorRole.Primary));
+
+        var conflictingAssign = await _service.AssignInstructorAsync(
+            _schoolA.Id,
+            offering2.Id,
+            new AssignCourseInstructorRequest(_teacherA.Id, InstructorRole.Primary));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstAssign.Succeeded, Is.True, firstAssign.Error);
+            Assert.That(conflictingAssign.Succeeded, Is.False);
+            Assert.That(conflictingAssign.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(conflictingAssign.Conflicts, Has.Count.EqualTo(1));
+            Assert.That(conflictingAssign.Conflicts![0].Type, Is.EqualTo(ScheduleConflictType.InstructorDoubleBooking));
         });
     }
 

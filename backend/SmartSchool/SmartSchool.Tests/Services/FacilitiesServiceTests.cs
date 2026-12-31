@@ -199,6 +199,58 @@ public class FacilitiesServiceTests
         });
     }
 
+    [Test]
+    public async Task UpdateBuildingAsync_RejectsRoomCapacityReductionBelowScheduledClassSize()
+    {
+        var created = (await _service.CreateBuildingAsync(
+            _schoolA.Id,
+            new CreateBuildingRequest("Science Wing", [new CreateRoomItemRequest("101", 30)]))).Value!;
+        var room = created.Rooms.Single();
+
+        var year = new AcademicYear { InstitutionId = _schoolA.Id, Name = "2026-2027", StartDate = new(2026, 9, 1), EndDate = new(2027, 6, 30), IsCurrent = true };
+        var course = new Course { InstitutionId = _schoolA.Id, Name = "Biology", GradeLevel = 11, DefaultUnits = 4, IsActive = true };
+        _dbContext.AcademicYears.Add(year);
+        _dbContext.Courses.Add(course);
+        await _dbContext.SaveChangesAsync();
+
+        var term = new Term { AcademicYearId = year.Id, Name = "Fall", StartDate = new(2026, 9, 1), EndDate = new(2027, 1, 31), IsActive = true };
+        _dbContext.Terms.Add(term);
+        await _dbContext.SaveChangesAsync();
+
+        var offering = new CourseOffering { InstitutionId = _schoolA.Id, CourseId = course.Id, TermId = term.Id, Name = "Bio A", GradeLevel = 11, Units = 4 };
+        _dbContext.CourseOfferings.Add(offering);
+        await _dbContext.SaveChangesAsync();
+
+        var template = new LessonTemplate { CourseOfferingId = offering.Id, RoomId = room.Id, DayOfWeek = 2, StartTime = new(10, 0), EndTime = new(11, 30), IsActive = true };
+        _dbContext.LessonTemplates.Add(template);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+        for (var i = 0; i < 3; i++)
+        {
+            var student = new User { Email = $"bio-student-{i}@example.com", PasswordHash = "hash", IsActivated = true, DateCreated = DateTime.UtcNow };
+            _dbContext.Users.Add(student);
+            _dbContext.Enrollments.Add(new Enrollment { CourseOfferingId = offering.Id, StudentUserId = student.Id, Status = EnrollmentStatus.Active, EnrolledFrom = today });
+        }
+        await _dbContext.SaveChangesAsync();
+
+        var tooSmall = await _service.UpdateBuildingAsync(
+            _schoolA.Id,
+            created.Id,
+            new UpdateBuildingRequest("Science Wing", [new UpsertRoomItemRequest(room.Id, "101", 2)]));
+
+        var exactFit = await _service.UpdateBuildingAsync(
+            _schoolA.Id,
+            created.Id,
+            new UpdateBuildingRequest("Science Wing", [new UpsertRoomItemRequest(room.Id, "101", 3)]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tooSmall.Succeeded, Is.False);
+            Assert.That(tooSmall.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(exactFit.Succeeded, Is.True, exactFit.Error);
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,

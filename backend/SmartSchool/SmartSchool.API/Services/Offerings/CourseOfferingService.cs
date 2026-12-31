@@ -5,12 +5,15 @@ using SmartSchool.API.Contracts.Offerings;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
+using SmartSchool.API.Services.Scheduling;
+using SmartSchool.Domain.Scheduling;
 
 namespace SmartSchool.API.Services.Offerings;
 
 /// <inheritdoc />
 public sealed class CourseOfferingService(
     ApplicationDbContext dbContext,
+    IScheduleSnapshotLoader snapshotLoader,
     TimeProvider? timeProvider = null) : ICourseOfferingService
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -230,6 +233,20 @@ public sealed class CourseOfferingService(
             return Result<CourseInstructorResponse>.Failure(dateError.Error!, dateError.ErrorKind);
         }
 
+        var conflictResult = await CheckInstructorScheduleConflictsAsync(
+            institutionId,
+            offering,
+            request.InstructorUserId,
+            request.ValidFrom,
+            request.ValidTo,
+            excludedAssignmentId: null,
+            today.Value,
+            cancellationToken);
+        if (conflictResult is not null)
+        {
+            return Result<CourseInstructorResponse>.Conflict(conflictResult.Error!, conflictResult.Conflicts!);
+        }
+
         var assignment = new CourseInstructor
         {
             CourseOfferingId = offeringId,
@@ -277,6 +294,26 @@ public sealed class CourseOfferingService(
         if (dateError is not null)
         {
             return dateError;
+        }
+
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var conflictResult = await CheckInstructorScheduleConflictsAsync(
+            institutionId,
+            assignment.CourseOffering,
+            assignment.InstructorUserId,
+            request.ValidFrom,
+            request.ValidTo,
+            excludedAssignmentId: assignmentId,
+            today.Value,
+            cancellationToken);
+        if (conflictResult is not null)
+        {
+            return conflictResult;
         }
 
         assignment.InstructorRole = request.InstructorRole;
@@ -507,6 +544,46 @@ public sealed class CourseOfferingService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return Result.Success();
+    }
+
+    private async Task<Result?> CheckInstructorScheduleConflictsAsync(
+        Guid institutionId,
+        CourseOffering offering,
+        Guid instructorUserId,
+        DateOnly? validFrom,
+        DateOnly? validTo,
+        long? excludedAssignmentId,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var effectiveStart = validFrom is { } from && from > offering.Term.StartDate ? from : offering.Term.StartDate;
+        var effectiveEnd = validTo is { } to && to < offering.Term.EndDate ? to : offering.Term.EndDate;
+        if (effectiveEnd < effectiveStart)
+        {
+            return null;
+        }
+
+        var instructorName = await dbContext.Users
+            .AsNoTracking()
+            .Where(user => user.Id == instructorUserId)
+            .Select(user => user.UserInfo != null
+                ? (user.UserInfo.FirstName + " " + user.UserInfo.LastName).Trim()
+                : user.Email)
+            .FirstOrDefaultAsync(cancellationToken) ?? "Instructor";
+
+        var snapshot = await snapshotLoader.LoadAsync(institutionId, today, cancellationToken);
+        var candidate = new CandidateInstructorAssignment(
+            offering.Id,
+            offering.Name,
+            instructorUserId,
+            instructorName,
+            new DateWindow(effectiveStart, effectiveEnd),
+            excludedAssignmentId);
+
+        var conflicts = ScheduleConflictDetector.DetectForInstructorAssignment(candidate, snapshot);
+        return conflicts.Count > 0
+            ? Result.Conflict("Instructor Schedule Conflict", conflicts)
+            : null;
     }
 
     private static Result? ValidateInstructorDates(DateOnly? validFrom, DateOnly? validTo, Term term)

@@ -472,6 +472,51 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.LessonTemplate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<long>("RoomId")
+                        .HasColumnType("bigint");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId")
+                        .HasDatabaseName("IX_LessonTemplates_CourseOfferingId");
+
+                    b.HasIndex("RoomId", "DayOfWeek")
+                        .HasDatabaseName("IX_LessonTemplates_RoomId_DayOfWeek_Active")
+                        .HasFilter("\"IsActive\" = TRUE");
+
+                    b.ToTable("LessonTemplates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LessonTemplates_DayOfWeek", "\"DayOfWeek\" >= 1 AND \"DayOfWeek\" <= 7");
+
+                            t.HasCheckConstraint("CK_LessonTemplates_TimeRange", "\"EndTime\" > \"StartTime\"");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.ParentChildRelation", b =>
                 {
                     b.Property<long>("Id")
@@ -1005,6 +1050,25 @@ namespace SmartSchool.API.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("ReviewedByUser");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.LessonTemplate", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.CourseOffering", "CourseOffering")
+                        .WithMany()
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("Room");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.ParentChildRelation", b =>
