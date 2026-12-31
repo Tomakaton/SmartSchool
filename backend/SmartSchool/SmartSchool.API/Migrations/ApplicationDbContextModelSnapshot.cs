@@ -391,7 +391,9 @@ namespace SmartSchool.API.Migrations
                     b.HasIndex("HandledByUserId");
 
                     b.HasIndex("LessonEventId")
-                        .HasDatabaseName("IX_EventJustificationRequests_LessonEventId");
+                        .IsUnique()
+                        .HasDatabaseName("IX_EventJustificationRequests_LessonEventId_Pending")
+                        .HasFilter("\"WasHandled\" = FALSE");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("IX_EventJustificationRequests_UserId");
