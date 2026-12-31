@@ -229,6 +229,262 @@ public sealed class InstitutionUserService(
             new BatchProvisionUsersResponse(createdCount, linkedCount, failures));
     }
 
+    /// <inheritdoc />
+    public async Task<Result> UpdateUserProfileAsync(
+        Guid institutionId,
+        Guid userId,
+        UpdateInstitutionUserRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var firstName = request.FirstName?.Trim() ?? string.Empty;
+        var lastName = request.LastName?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(firstName) || string.IsNullOrEmpty(lastName))
+        {
+            return Result.Failure("First name and last name are required.", ResultErrorKind.Validation);
+        }
+
+        if (request.DateOfBirth is { } dob && dob > today.Value)
+        {
+            return Result.Failure("Date of birth cannot be in the future.", ResultErrorKind.Validation);
+        }
+
+        var hasActiveMembership = await dbContext.RoleAssignments
+            .AsNoTracking()
+            .AnyAsync(
+                assignment =>
+                    assignment.UserId == userId
+                    && assignment.InstitutionId == institutionId
+                    && assignment.Role.IsActive
+                    && assignment.ValidFrom <= today.Value
+                    && (assignment.ValidTo == null || assignment.ValidTo >= today.Value),
+                cancellationToken);
+
+        if (!hasActiveMembership)
+        {
+            return Result.Failure("User was not found in this institution.", ResultErrorKind.NotFound);
+        }
+
+        var user = await dbContext.Users
+            .Include(candidate => candidate.UserInfo)
+            .FirstOrDefaultAsync(candidate => candidate.Id == userId, cancellationToken);
+
+        if (user is null)
+        {
+            return Result.Failure("User was not found in this institution.", ResultErrorKind.NotFound);
+        }
+
+        if (user.UserInfo is null)
+        {
+            user.UserInfo = new UserInfo
+            {
+                UserId = user.Id,
+                User = user,
+                FirstName = firstName,
+                LastName = lastName,
+                PhoneNumber = NormalizeOptional(request.PhoneNumber),
+                DateOfBirth = request.DateOfBirth,
+                Gender = request.Gender
+            };
+            dbContext.UserInfos.Add(user.UserInfo);
+        }
+        else
+        {
+            user.UserInfo.FirstName = firstName;
+            user.UserInfo.LastName = lastName;
+            user.UserInfo.PhoneNumber = NormalizeOptional(request.PhoneNumber);
+            user.UserInfo.DateOfBirth = request.DateOfBirth;
+            user.UserInfo.Gender = request.Gender;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> RemoveUserRoleAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid targetUserId,
+        string roleName,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedRole = roleName?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (!RoleNames.IsTenantRole(normalizedRole))
+        {
+            return Result.Failure(
+                $"Role '{normalizedRole}' cannot be removed via an institution route.",
+                ResultErrorKind.Validation);
+        }
+
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var openAssignments = await dbContext.RoleAssignments
+            .Where(assignment =>
+                assignment.UserId == targetUserId
+                && assignment.InstitutionId == institutionId
+                && assignment.Role.Name == normalizedRole
+                && (assignment.ValidTo == null || assignment.ValidTo >= today.Value))
+            .ToListAsync(cancellationToken);
+
+        var hasActiveAssignment = openAssignments.Any(assignment => assignment.ValidFrom <= today.Value);
+        if (!hasActiveAssignment)
+        {
+            return Result.Failure(
+                $"User does not hold an active '{normalizedRole}' role in this institution.",
+                ResultErrorKind.NotFound);
+        }
+
+        if (normalizedRole == RoleNames.InstitutionAdmin)
+        {
+            if (callerUserId == targetUserId)
+            {
+                return Result.Failure(
+                    "You cannot remove your own institution administrator role.",
+                    ResultErrorKind.Validation);
+            }
+
+            var hasOtherActiveAdmin = await dbContext.RoleAssignments
+                .AsNoTracking()
+                .AnyAsync(
+                    assignment =>
+                        assignment.InstitutionId == institutionId
+                        && assignment.UserId != targetUserId
+                        && assignment.Role.Name == RoleNames.InstitutionAdmin
+                        && assignment.Role.IsActive
+                        && assignment.ValidFrom <= today.Value
+                        && (assignment.ValidTo == null || assignment.ValidTo >= today.Value),
+                    cancellationToken);
+
+            if (!hasOtherActiveAdmin)
+            {
+                return Result.Failure(
+                    "Cannot remove the last active institution administrator.",
+                    ResultErrorKind.Conflict);
+            }
+        }
+
+        foreach (var assignment in openAssignments)
+        {
+            if (assignment.ValidFrom < today.Value)
+            {
+                assignment.ValidTo = today.Value.AddDays(-1);
+            }
+            else
+            {
+                dbContext.RoleAssignments.Remove(assignment);
+            }
+        }
+
+        await CascadeRoleRemovalAsync(institutionId, targetUserId, normalizedRole, today.Value, cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        roleResolutionService.EvictUserRoles(targetUserId, institutionId);
+
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<PagedResponse<InstitutionStudentSummaryResponse>> GetStudentsAsync(
+        Guid institutionId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var pagedPeople = await GetActivePeopleByRoleAsync(
+            institutionId,
+            RoleNames.Student,
+            page,
+            limit,
+            cancellationToken);
+
+        var items = pagedPeople.Items
+            .Select(person => new InstitutionStudentSummaryResponse(
+                person.Id,
+                person.FirstName,
+                person.LastName,
+                Homeroom: null))
+            .ToList();
+
+        return new PagedResponse<InstitutionStudentSummaryResponse>(pagedPeople.Total, items);
+    }
+
+    /// <inheritdoc />
+    public Task<PagedResponse<InstitutionPersonSummaryResponse>> GetTeachersAsync(
+        Guid institutionId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        GetActivePeopleByRoleAsync(institutionId, RoleNames.Teacher, page, limit, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<PagedResponse<InstitutionPersonSummaryResponse>> GetParentsAsync(
+        Guid institutionId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        GetActivePeopleByRoleAsync(institutionId, RoleNames.Parent, page, limit, cancellationToken);
+
+    private async Task<PagedResponse<InstitutionPersonSummaryResponse>> GetActivePeopleByRoleAsync(
+        Guid institutionId,
+        string roleName,
+        int page,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return new PagedResponse<InstitutionPersonSummaryResponse>(0, []);
+        }
+
+        var query = dbContext.Users
+            .AsNoTracking()
+            .Where(user => user.RoleAssignments.Any(assignment =>
+                assignment.InstitutionId == institutionId
+                && assignment.Role.Name == roleName
+                && assignment.Role.IsActive
+                && assignment.ValidFrom <= today.Value
+                && (assignment.ValidTo == null || assignment.ValidTo >= today.Value)));
+
+        var total = await query.CountAsync(cancellationToken);
+        if (!PaginationDefaults.TryGetOffset(page, limit, total, out var offset, out var normalizedLimit))
+        {
+            return new PagedResponse<InstitutionPersonSummaryResponse>(total, []);
+        }
+
+        var items = await query
+            .OrderBy(user => user.UserInfo != null ? user.UserInfo.LastName : string.Empty)
+            .ThenBy(user => user.UserInfo != null ? user.UserInfo.FirstName : string.Empty)
+            .ThenBy(user => user.Id)
+            .Skip(offset)
+            .Take(normalizedLimit)
+            .Select(user => new InstitutionPersonSummaryResponse(
+                user.Id,
+                user.UserInfo != null ? user.UserInfo.FirstName : string.Empty,
+                user.UserInfo != null ? user.UserInfo.LastName : string.Empty))
+            .ToListAsync(cancellationToken);
+
+        return new PagedResponse<InstitutionPersonSummaryResponse>(total, items);
+    }
+
+    private Task CascadeRoleRemovalAsync(
+        Guid institutionId,
+        Guid userId,
+        string roleName,
+        DateOnly today,
+        CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     private async Task<Result<StagedProvision>> StageProvisionUserAsync(
         Guid institutionId,
         NormalizedProvisionInput input,

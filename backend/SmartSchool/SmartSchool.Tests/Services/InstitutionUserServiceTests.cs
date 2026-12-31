@@ -203,6 +203,115 @@ public class InstitutionUserServiceTests
         });
     }
 
+    [Test]
+    public async Task UpdateUserProfileAsync_UpdatesMemberAndRejectsCrossTenantOrFutureDob()
+    {
+        var provisioned = (await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("student@example.com", "John", "Doe", RoleNames.Student))).Value!;
+
+        var validUpdate = await _service.UpdateUserProfileAsync(
+            _schoolA.Id,
+            provisioned.UserId,
+            new UpdateInstitutionUserRequest("Jonathan", "Doe", "+972512345678", new(2012, 4, 21), Gender.Male));
+        var crossTenant = await _service.UpdateUserProfileAsync(
+            _schoolB.Id,
+            provisioned.UserId,
+            new UpdateInstitutionUserRequest("Hacker", "Name"));
+        var futureDob = await _service.UpdateUserProfileAsync(
+            _schoolA.Id,
+            provisioned.UserId,
+            new UpdateInstitutionUserRequest("Jonathan", "Doe", DateOfBirth: new(2027, 1, 1)));
+
+        var info = await _dbContext.UserInfos.AsNoTracking().SingleAsync(i => i.UserId == provisioned.UserId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(validUpdate.Succeeded, Is.True, validUpdate.Error);
+            Assert.That(info.FirstName, Is.EqualTo("Jonathan"));
+            Assert.That(info.Gender, Is.EqualTo(Gender.Male));
+            Assert.That(info.PhoneNumber, Is.EqualTo("+972512345678"));
+            Assert.That(crossTenant.Succeeded, Is.False);
+            Assert.That(crossTenant.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+            Assert.That(futureDob.Succeeded, Is.False);
+            Assert.That(futureDob.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+        });
+    }
+
+    [Test]
+    public async Task RemoveUserRoleAsync_RevokesImmediatelyPreservesSiblingRolesAndProtectsAdmins()
+    {
+        var admin = (await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("admin@example.com", "Admin", "One", RoleNames.InstitutionAdmin))).Value!;
+        var teacherParent = (await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("tp@example.com", "Taylor", "Smith", RoleNames.Teacher))).Value!;
+        await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("tp@example.com", "Taylor", "Smith", RoleNames.Parent));
+
+        var selfRemove = await _service.RemoveUserRoleAsync(
+            _schoolA.Id, admin.UserId, admin.UserId, RoleNames.InstitutionAdmin);
+        var lastAdminRemove = await _service.RemoveUserRoleAsync(
+            _schoolA.Id, teacherParent.UserId, admin.UserId, RoleNames.InstitutionAdmin);
+
+        // Warm role cache before removing Teacher role.
+        var rolesBefore = await _roleResolutionService.GetActiveInstitutionRolesAsync(teacherParent.UserId, _schoolA.Id);
+
+        var removeTeacher = await _service.RemoveUserRoleAsync(
+            _schoolA.Id, admin.UserId, teacherParent.UserId, RoleNames.Teacher);
+
+        var rolesAfter = await _roleResolutionService.GetActiveInstitutionRolesAsync(teacherParent.UserId, _schoolA.Id);
+        var missingRemove = await _service.RemoveUserRoleAsync(
+            _schoolA.Id, admin.UserId, teacherParent.UserId, RoleNames.Teacher);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(selfRemove.Succeeded, Is.False);
+            Assert.That(selfRemove.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+            Assert.That(lastAdminRemove.Succeeded, Is.False);
+            Assert.That(lastAdminRemove.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(rolesBefore, Does.Contain(RoleNames.Teacher));
+            Assert.That(rolesBefore, Does.Contain(RoleNames.Parent));
+            Assert.That(removeTeacher.Succeeded, Is.True, removeTeacher.Error);
+            Assert.That(rolesAfter, Does.Not.Contain(RoleNames.Teacher));
+            Assert.That(rolesAfter, Does.Contain(RoleNames.Parent));
+            Assert.That(missingRemove.Succeeded, Is.False);
+            Assert.That(missingRemove.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+        });
+    }
+
+    [Test]
+    public async Task DirectoryListings_ReturnPaginatedTenantScopedActivePeople()
+    {
+        await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("s1@example.com", "Alice", "Brown", RoleNames.Student));
+        await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("s2@example.com", "Bob", "Adams", RoleNames.Student));
+        await _service.ProvisionUserAsync(
+            _schoolB.Id, new ProvisionUserRequest("s3@example.com", "Other", "School", RoleNames.Student));
+        await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("t1@example.com", "Albert", "Einstein", RoleNames.Teacher));
+        await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("p1@example.com", "Parent", "One", RoleNames.Parent));
+
+        var studentsPage1 = await _service.GetStudentsAsync(_schoolA.Id, page: 1, limit: 1);
+        var teachers = await _service.GetTeachersAsync(_schoolA.Id, page: 1, limit: 20);
+        var parents = await _service.GetParentsAsync(_schoolA.Id, page: 1, limit: 20);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(studentsPage1.Total, Is.EqualTo(2));
+            Assert.That(studentsPage1.Items, Has.Count.EqualTo(1));
+            Assert.That(studentsPage1.Items[0].LastName, Is.EqualTo("Adams"));
+            Assert.That(teachers.Total, Is.EqualTo(1));
+            Assert.That(teachers.Items[0].FirstName, Is.EqualTo("Albert"));
+            Assert.That(parents.Total, Is.EqualTo(1));
+            Assert.That(parents.Items[0].FirstName, Is.EqualTo("Parent"));
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,

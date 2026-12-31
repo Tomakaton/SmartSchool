@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartSchool.API.Authorization;
+using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.People;
 using SmartSchool.API.Services.People;
 
@@ -64,4 +65,81 @@ public class InstitutionUsersController(IInstitutionUserService institutionUserS
 
         return StatusCode(StatusCodes.Status201Created, result.Value);
     }
+
+    /// <summary>Updates personal profile details for a user belonging to the institution.</summary>
+    [HttpPut("users/{userId:guid}")]
+    public async Task<ActionResult> UpdateUserProfile(
+        Guid institutionId,
+        Guid userId,
+        UpdateInstitutionUserRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await institutionUserService.UpdateUserProfileAsync(
+            institutionId,
+            userId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Removes a specific tenant role from a user within this institution.</summary>
+    [HttpDelete("users/{userId:guid}/roles/{role}")]
+    public async Task<ActionResult> RemoveUserRole(
+        Guid institutionId,
+        Guid userId,
+        string role,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await institutionUserService.RemoveUserRoleAsync(
+            institutionId,
+            callerUserId,
+            userId,
+            role,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Returns a paginated list of active students in the institution.</summary>
+    [HttpGet("students")]
+    public async Task<ActionResult<PagedResponse<InstitutionStudentSummaryResponse>>> GetStudents(
+        Guid institutionId,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default) =>
+        Ok(await institutionUserService.GetStudentsAsync(institutionId, page, limit, cancellationToken));
+
+    /// <summary>Returns a paginated list of active teachers in the institution.</summary>
+    [HttpGet("teachers")]
+    public async Task<ActionResult<PagedResponse<InstitutionPersonSummaryResponse>>> GetTeachers(
+        Guid institutionId,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default) =>
+        Ok(await institutionUserService.GetTeachersAsync(institutionId, page, limit, cancellationToken));
+
+    /// <summary>Returns a paginated list of active parents in the institution.</summary>
+    [HttpGet("parents")]
+    public async Task<ActionResult<PagedResponse<InstitutionPersonSummaryResponse>>> GetParents(
+        Guid institutionId,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default) =>
+        Ok(await institutionUserService.GetParentsAsync(institutionId, page, limit, cancellationToken));
 }
