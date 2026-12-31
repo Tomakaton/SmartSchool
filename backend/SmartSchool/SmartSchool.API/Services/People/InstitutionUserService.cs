@@ -403,6 +403,12 @@ public sealed class InstitutionUserService(
         int limit,
         CancellationToken cancellationToken = default)
     {
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return new PagedResponse<InstitutionStudentSummaryResponse>(0, []);
+        }
+
         var pagedPeople = await GetActivePeopleByRoleAsync(
             institutionId,
             RoleNames.Student,
@@ -410,12 +416,33 @@ public sealed class InstitutionUserService(
             limit,
             cancellationToken);
 
+        if (pagedPeople.Items.Count == 0)
+        {
+            return new PagedResponse<InstitutionStudentSummaryResponse>(pagedPeople.Total, []);
+        }
+
+        var studentIds = pagedPeople.Items.Select(person => person.Id).ToList();
+        var homeroomNames = await dbContext.HomeroomAssignments
+            .AsNoTracking()
+            .Where(assignment =>
+                studentIds.Contains(assignment.StudentUserId)
+                && assignment.Homeroom.AcademicYear.InstitutionId == institutionId
+                && assignment.Homeroom.AcademicYear.IsCurrent
+                && assignment.AssignedFrom <= today.Value
+                && (assignment.AssignedTo == null || assignment.AssignedTo >= today.Value))
+            .Select(assignment => new { assignment.StudentUserId, assignment.Homeroom.Name })
+            .ToListAsync(cancellationToken);
+
+        var homeroomByStudentId = homeroomNames
+            .GroupBy(entry => entry.StudentUserId)
+            .ToDictionary(group => group.Key, group => group.First().Name);
+
         var items = pagedPeople.Items
             .Select(person => new InstitutionStudentSummaryResponse(
                 person.Id,
                 person.FirstName,
                 person.LastName,
-                Homeroom: null))
+                homeroomByStudentId.GetValueOrDefault(person.Id)))
             .ToList();
 
         return new PagedResponse<InstitutionStudentSummaryResponse>(pagedPeople.Total, items);
@@ -578,13 +605,35 @@ public sealed class InstitutionUserService(
         return new PagedResponse<InstitutionPersonSummaryResponse>(total, items);
     }
 
-    private Task CascadeRoleRemovalAsync(
+    private async Task CascadeRoleRemovalAsync(
         Guid institutionId,
         Guid userId,
         string roleName,
         DateOnly today,
-        CancellationToken cancellationToken) =>
-        Task.CompletedTask;
+        CancellationToken cancellationToken)
+    {
+        if (roleName == RoleNames.Student)
+        {
+            var openHomeroomAssignments = await dbContext.HomeroomAssignments
+                .Where(assignment =>
+                    assignment.StudentUserId == userId
+                    && assignment.Homeroom.AcademicYear.InstitutionId == institutionId
+                    && (assignment.AssignedTo == null || assignment.AssignedTo >= today))
+                .ToListAsync(cancellationToken);
+
+            foreach (var assignment in openHomeroomAssignments)
+            {
+                if (assignment.AssignedFrom < today)
+                {
+                    assignment.AssignedTo = today.AddDays(-1);
+                }
+                else
+                {
+                    dbContext.HomeroomAssignments.Remove(assignment);
+                }
+            }
+        }
+    }
 
     private async Task<Result<StagedProvision>> StageProvisionUserAsync(
         Guid institutionId,

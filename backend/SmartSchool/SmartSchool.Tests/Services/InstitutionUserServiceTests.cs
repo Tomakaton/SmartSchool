@@ -414,6 +414,52 @@ public class InstitutionUserServiceTests
         });
     }
 
+    [Test]
+    public async Task StudentsDirectoryAndRoleRemoval_ReflectAndCascadeHomeroomAssignment()
+    {
+        var admin = (await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("admin@example.com", "Admin", "One", RoleNames.InstitutionAdmin))).Value!;
+        var student = (await _service.ProvisionUserAsync(
+            _schoolA.Id, new ProvisionUserRequest("stud@example.com", "John", "Doe", RoleNames.Student))).Value!;
+
+        var year = new AcademicYear
+        {
+            InstitutionId = _schoolA.Id,
+            Name = "2026-2027",
+            StartDate = new(2026, 9, 1),
+            EndDate = new(2027, 6, 30),
+            IsCurrent = true
+        };
+        _dbContext.AcademicYears.Add(year);
+        await _dbContext.SaveChangesAsync();
+
+        var homeroom = new Homeroom { AcademicYearId = year.Id, Name = "Y-12A", GradeLevel = 12 };
+        _dbContext.Homerooms.Add(homeroom);
+        await _dbContext.SaveChangesAsync();
+
+        var yesterday = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime).AddDays(-1);
+        _dbContext.HomeroomAssignments.Add(new HomeroomAssignment
+        {
+            HomeroomId = homeroom.Id,
+            StudentUserId = student.UserId,
+            AssignedFrom = yesterday
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var directoryBefore = await _service.GetStudentsAsync(_schoolA.Id, 1, 20);
+        var removeRole = await _service.RemoveUserRoleAsync(
+            _schoolA.Id, admin.UserId, student.UserId, RoleNames.Student);
+        var updatedAssignment = await _dbContext.HomeroomAssignments.SingleAsync(a => a.StudentUserId == student.UserId);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(directoryBefore.Items, Has.Count.EqualTo(1));
+            Assert.That(directoryBefore.Items[0].Homeroom, Is.EqualTo("Y-12A"));
+            Assert.That(removeRole.Succeeded, Is.True, removeRole.Error);
+            Assert.That(updatedAssignment.AssignedTo, Is.EqualTo(yesterday));
+        });
+    }
+
     private static Institution CreateInstitution(string name) => new()
     {
         Name = name,
