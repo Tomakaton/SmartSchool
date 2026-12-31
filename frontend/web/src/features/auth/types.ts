@@ -19,6 +19,15 @@ export interface CurrentUserResponse {
   lastName: string | null
 }
 
+export interface UserInfoResponse {
+  firstName: string
+  lastName: string
+  governmentId: string | null
+  dateOfBirth: string | null
+  gender: Gender | null
+  phoneNumber: string | null
+}
+
 export interface ChangePasswordRequest {
   currentPassword: string
   newPassword: string
