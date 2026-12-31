@@ -4,6 +4,7 @@ using SmartSchool.API.Contracts.Teacher;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
+using SmartSchool.Domain.Grading;
 
 namespace SmartSchool.API.Services.Teacher;
 
@@ -107,6 +108,8 @@ public sealed class TeacherGradebookService(
         }
 
         var assessment = await dbContext.Assessments
+            .Include(item => item.CourseOffering)
+            .ThenInclude(offering => offering.Term)
             .FirstOrDefaultAsync(
                 item => item.Id == assessmentId
                     && item.CourseOfferingId == offeringId
@@ -174,6 +177,8 @@ public sealed class TeacherGradebookService(
         CancellationToken cancellationToken = default)
     {
         var assessment = await dbContext.Assessments
+            .Include(item => item.CourseOffering)
+            .ThenInclude(offering => offering.Term)
             .FirstOrDefaultAsync(
                 item => item.Id == assessmentId
                     && item.CourseOfferingId == offeringId
@@ -264,6 +269,8 @@ public sealed class TeacherGradebookService(
         }
 
         var assessment = await dbContext.Assessments
+            .Include(item => item.CourseOffering)
+            .ThenInclude(offering => offering.Term)
             .FirstOrDefaultAsync(
                 item => item.Id == assessmentId
                     && item.CourseOfferingId == offeringId
@@ -325,12 +332,25 @@ public sealed class TeacherGradebookService(
             existingResult.RecordedByUserId = recorderUserId;
         }
 
-        if (assessment.IsPublished)
+        var wasPublished = assessment.IsPublished;
+        if (wasPublished)
         {
             assessment.IsPublished = false;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (wasPublished)
+        {
+            await RecalculateFinalOutcomesAsync(
+                offeringId,
+                [studentId],
+                assessment.CourseOffering.Term.EndDate,
+                today.Value,
+                utcNow,
+                cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         return Result<RecordAssessmentScoreResponse>.Success(new RecordAssessmentScoreResponse(
             existingResult.Id,
@@ -338,6 +358,159 @@ public sealed class TeacherGradebookService(
             existingResult.StudentUserId,
             existingResult.RawScore,
             existingResult.RecordedAt));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> PublishAssessmentAsync(
+        Guid institutionId,
+        Guid offeringId,
+        Guid assessmentId,
+        Guid publisherUserId,
+        PublishAssessmentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var assessment = await dbContext.Assessments
+            .Include(item => item.CourseOffering)
+            .ThenInclude(offering => offering.Term)
+            .FirstOrDefaultAsync(
+                item => item.Id == assessmentId
+                    && item.CourseOfferingId == offeringId
+                    && item.CourseOffering.InstitutionId == institutionId,
+                cancellationToken);
+
+        if (assessment is null)
+        {
+            return Result.Failure("Assessment was not found.", ResultErrorKind.NotFound);
+        }
+
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+
+        if (!request.IsPublished)
+        {
+            assessment.IsPublished = false;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return Result.Success();
+        }
+
+        var totalWeight = await dbContext.Assessments
+            .AsNoTracking()
+            .Where(item => item.CourseOfferingId == offeringId)
+            .SumAsync(item => (int?)item.Weight, cancellationToken) ?? 0;
+
+        if (totalWeight != Assessment.RequiredTotalWeight)
+        {
+            return Result.Failure(
+                $"Assessment weights must total {Assessment.RequiredTotalWeight} before publishing (current total is {totalWeight}).",
+                ResultErrorKind.Validation);
+        }
+
+        assessment.IsPublished = true;
+        assessment.PublishedAt = utcNow;
+        assessment.PublishedByUserId = publisherUserId;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var enrolledStudentIds = await dbContext.Enrollments
+            .AsNoTracking()
+            .Where(enrollment =>
+                enrollment.CourseOfferingId == offeringId
+                && enrollment.Status == EnrollmentStatus.Active
+                && enrollment.EnrolledFrom <= today.Value
+                && (enrollment.EnrolledTo == null || enrollment.EnrolledTo >= today.Value))
+            .Select(enrollment => enrollment.StudentUserId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (enrolledStudentIds.Count > 0)
+        {
+            await RecalculateFinalOutcomesAsync(
+                offeringId,
+                enrolledStudentIds,
+                assessment.CourseOffering.Term.EndDate,
+                today.Value,
+                utcNow,
+                cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result.Success();
+    }
+
+    private async Task RecalculateFinalOutcomesAsync(
+        Guid offeringId,
+        IReadOnlyList<Guid> studentIds,
+        DateOnly termEndDate,
+        DateOnly today,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        var publishedAssessments = await dbContext.Assessments
+            .AsNoTracking()
+            .Where(item => item.CourseOfferingId == offeringId && item.IsPublished)
+            .Select(item => new { item.Id, item.Weight, item.MaxScore })
+            .ToListAsync(cancellationToken);
+
+        if (publishedAssessments.Count == 0)
+        {
+            return;
+        }
+
+        var publishedAssessmentIds = publishedAssessments.Select(item => item.Id).ToList();
+        var results = await dbContext.AssessmentResults
+            .AsNoTracking()
+            .Where(result =>
+                publishedAssessmentIds.Contains(result.AssessmentId)
+                && studentIds.Contains(result.StudentUserId))
+            .Select(result => new { result.StudentUserId, result.AssessmentId, result.RawScore })
+            .ToListAsync(cancellationToken);
+
+        var resultsByStudent = results
+            .GroupBy(result => result.StudentUserId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.ToDictionary(item => item.AssessmentId, item => item.RawScore));
+
+        var latestVersionByStudent = await dbContext.FinalOutcomes
+            .AsNoTracking()
+            .Where(outcome => outcome.CourseOfferingId == offeringId && studentIds.Contains(outcome.StudentUserId))
+            .GroupBy(outcome => outcome.StudentUserId)
+            .Select(group => new { StudentUserId = group.Key, MaxVersion = group.Max(o => o.Version) })
+            .ToDictionaryAsync(item => item.StudentUserId, item => item.MaxVersion, cancellationToken);
+
+        var isFinal = today > termEndDate;
+
+        foreach (var studentId in studentIds)
+        {
+            resultsByStudent.TryGetValue(studentId, out var studentScores);
+            var components = publishedAssessments.Select(item => new PublishedAssessmentScore(
+                item.Weight,
+                item.MaxScore,
+                studentScores is not null && studentScores.TryGetValue(item.Id, out var rawScore)
+                    ? rawScore
+                    : null));
+
+            var calculatedScore = FinalOutcomeCalculator.CalculateWeightedPercentage(components);
+            if (calculatedScore is null)
+            {
+                continue;
+            }
+
+            var nextVersion = latestVersionByStudent.GetValueOrDefault(studentId) + 1;
+            dbContext.FinalOutcomes.Add(new FinalOutcome
+            {
+                CourseOfferingId = offeringId,
+                StudentUserId = studentId,
+                FinalScore = calculatedScore.Value,
+                Version = nextVersion,
+                CalculatedAt = utcNow,
+                IsFinal = isFinal
+            });
+        }
     }
 
     private Task<bool> OfferingExistsAsync(

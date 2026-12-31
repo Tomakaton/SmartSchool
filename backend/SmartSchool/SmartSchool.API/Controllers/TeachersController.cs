@@ -427,4 +427,36 @@ public class TeachersController(
 
         return Ok(result.Value);
     }
+
+    /// <summary>Publishes or unpublishes an assessment and recalculates versioned final outcomes.</summary>
+    [Authorize(Policy = PolicyNames.CourseLeadInstructor)]
+    [HttpPut("course-offerings/{offeringId:guid}/assessments/{assessmentId:guid}/publish")]
+    public async Task<ActionResult> PublishAssessment(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid assessmentId,
+        PublishAssessmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await teacherGradebookService.PublishAssessmentAsync(
+            institutionId,
+            offeringId,
+            assessmentId,
+            callerUserId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
 }

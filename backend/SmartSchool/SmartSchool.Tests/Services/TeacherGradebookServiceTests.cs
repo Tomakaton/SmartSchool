@@ -131,6 +131,60 @@ public class TeacherGradebookServiceTests
         });
     }
 
+    [Test]
+    public async Task PublishAssessmentAsync_RequiresWeight100RecalculatesVersionedOutcomesAndPreservesHistory()
+    {
+        var midterm = (await _service.CreateAssessmentAsync(
+            _school.Id, _offering.Id, new CreateAssessmentRequest("Midterm", AssessmentType.Test, 40, 100))).Value!;
+
+        var publishUnder100 = await _service.PublishAssessmentAsync(
+            _school.Id, _offering.Id, midterm.Id, _teacher.Id, new PublishAssessmentRequest(true));
+
+        var finalExam = (await _service.CreateAssessmentAsync(
+            _school.Id, _offering.Id, new CreateAssessmentRequest("Final", AssessmentType.Exam, 60, 100))).Value!;
+
+        // Only student1 graded on midterm (partial data allowed: student2 has no score yet).
+        await _service.RecordScoreAsync(
+            _school.Id, _offering.Id, _student1.Id, midterm.Id, _teacher.Id, new RecordAssessmentScoreRequest(90));
+        await _service.RecordScoreAsync(
+            _school.Id, _offering.Id, _student1.Id, finalExam.Id, _teacher.Id, new RecordAssessmentScoreRequest(80));
+
+        var publishMidterm = await _service.PublishAssessmentAsync(
+            _school.Id, _offering.Id, midterm.Id, _teacher.Id, new PublishAssessmentRequest(true));
+        var publishFinal = await _service.PublishAssessmentAsync(
+            _school.Id, _offering.Id, finalExam.Id, _teacher.Id, new PublishAssessmentRequest(true));
+
+        var deletePublished = await _service.DeleteAssessmentAsync(_school.Id, _offering.Id, midterm.Id);
+
+        var unpublishFinal = await _service.PublishAssessmentAsync(
+            _school.Id, _offering.Id, finalExam.Id, _teacher.Id, new PublishAssessmentRequest(false));
+
+        var student1Outcomes = await _dbContext.FinalOutcomes
+            .Where(o => o.StudentUserId == _student1.Id)
+            .OrderBy(o => o.Version)
+            .ToListAsync();
+        var student2Outcomes = await _dbContext.FinalOutcomes
+            .Where(o => o.StudentUserId == _student2.Id)
+            .ToListAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(publishUnder100.Succeeded, Is.False);
+            Assert.That(publishUnder100.ErrorKind, Is.EqualTo(ResultErrorKind.Validation));
+            Assert.That(publishMidterm.Succeeded, Is.True, publishMidterm.Error);
+            Assert.That(publishFinal.Succeeded, Is.True, publishFinal.Error);
+            Assert.That(deletePublished.Succeeded, Is.False);
+            Assert.That(deletePublished.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(unpublishFinal.Succeeded, Is.True, unpublishFinal.Error);
+            Assert.That(student1Outcomes, Has.Count.EqualTo(2));
+            Assert.That(student1Outcomes[0].Version, Is.EqualTo(1));
+            Assert.That(student1Outcomes[0].FinalScore, Is.EqualTo(90));
+            Assert.That(student1Outcomes[1].Version, Is.EqualTo(2));
+            Assert.That(student1Outcomes[1].FinalScore, Is.EqualTo(84)); // 0.4*90 + 0.6*80 = 36 + 48 = 84
+            Assert.That(student2Outcomes, Is.Empty);
+        });
+    }
+
     private static User CreateUser(string email, string firstName, string lastName)
     {
         var user = new User { Email = email, PasswordHash = "hash", IsActivated = true, DateCreated = FixedUtcNow.UtcDateTime };

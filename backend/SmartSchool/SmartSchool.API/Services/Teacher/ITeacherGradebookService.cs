@@ -47,4 +47,12 @@ public interface ITeacherGradebookService
         Guid recorderUserId,
         RecordAssessmentScoreRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<Result> PublishAssessmentAsync(
+        Guid institutionId,
+        Guid offeringId,
+        Guid assessmentId,
+        Guid publisherUserId,
+        PublishAssessmentRequest request,
+        CancellationToken cancellationToken = default);
 }
