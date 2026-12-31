@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Student;
 using SmartSchool.API.Data;
@@ -56,6 +57,183 @@ public sealed class StudentPortalService(
             .ToListAsync(cancellationToken);
 
         return Result<IReadOnlyList<StudentParentInfoResponse>>.Success(parents);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<PagedResponse<StudentLessonEventResponse>>> GetLessonEventsAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var (today, accessError) = await ResolveAndAuthorizeAccessAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            allowParent: true,
+            cancellationToken);
+        if (accessError is not null)
+        {
+            return Result<PagedResponse<StudentLessonEventResponse>>.Failure(accessError.Error!, accessError.ErrorKind);
+        }
+
+        var currentTermId = await GetCurrentTermIdAsync(institutionId, cancellationToken);
+        if (currentTermId is null)
+        {
+            return Result<PagedResponse<StudentLessonEventResponse>>.Success(
+                new PagedResponse<StudentLessonEventResponse>(0, []));
+        }
+
+        var query = dbContext.LessonEvents
+            .AsNoTracking()
+            .Where(lessonEvent =>
+                lessonEvent.UserId == studentId
+                && lessonEvent.Lesson.LessonTemplate.CourseOffering.InstitutionId == institutionId
+                && lessonEvent.Lesson.LessonTemplate.CourseOffering.TermId == currentTermId.Value);
+
+        var total = await query.CountAsync(cancellationToken);
+        if (!PaginationDefaults.TryGetOffset(page, limit, total, out var offset, out var normalizedLimit))
+        {
+            return Result<PagedResponse<StudentLessonEventResponse>>.Success(
+                new PagedResponse<StudentLessonEventResponse>(total, []));
+        }
+
+        var rows = await query
+            .OrderByDescending(lessonEvent => lessonEvent.Lesson.Date)
+            .ThenByDescending(lessonEvent => lessonEvent.Lesson.LessonTemplate.StartTime)
+            .ThenByDescending(lessonEvent => lessonEvent.Id)
+            .Skip(offset)
+            .Take(normalizedLimit)
+            .Select(lessonEvent => new
+            {
+                lessonEvent.Id,
+                lessonEvent.Type,
+                lessonEvent.IsJustified,
+                LessonId = lessonEvent.LessonId,
+                OfferingId = lessonEvent.Lesson.LessonTemplate.CourseOfferingId,
+                CourseName = lessonEvent.Lesson.LessonTemplate.CourseOffering.Course.Name,
+                lessonEvent.Lesson.Date,
+                lessonEvent.Lesson.LessonTemplate.StartTime
+            })
+            .ToListAsync(cancellationToken);
+
+        var instructorNames = await LoadPrimaryInstructorNamesByOfferingAsync(
+            rows.Select(row => row.OfferingId).Distinct().ToList(),
+            today,
+            cancellationToken);
+
+        var items = rows
+            .Select(row => new StudentLessonEventResponse(
+                row.Id,
+                row.Type,
+                row.IsJustified,
+                new StudentLessonEventLessonResponse(
+                    row.LessonId,
+                    row.CourseName,
+                    instructorNames.GetValueOrDefault(row.OfferingId, string.Empty),
+                    row.Date,
+                    row.StartTime)))
+            .ToList();
+
+        return Result<PagedResponse<StudentLessonEventResponse>>.Success(
+            new PagedResponse<StudentLessonEventResponse>(total, items));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<SubmitJustificationResponse>> SubmitJustificationAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        long eventId,
+        SubmitJustificationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var (_, accessError) = await ResolveAndAuthorizeAccessAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            allowParent: false,
+            cancellationToken);
+        if (accessError is not null)
+        {
+            return Result<SubmitJustificationResponse>.Failure(accessError.Error!, accessError.ErrorKind);
+        }
+
+        var message = request.Message?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(message) || message.Length > 1000)
+        {
+            return Result<SubmitJustificationResponse>.Failure(
+                "Justification message must be between 1 and 1000 characters.",
+                ResultErrorKind.Validation);
+        }
+
+        var lessonEvent = await dbContext.LessonEvents
+            .AsNoTracking()
+            .Where(item =>
+                item.Id == eventId
+                && item.UserId == studentId
+                && item.Lesson.LessonTemplate.CourseOffering.InstitutionId == institutionId)
+            .Select(item => new { item.Id, item.IsJustified })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (lessonEvent is null)
+        {
+            return Result<SubmitJustificationResponse>.Failure("Lesson event was not found.", ResultErrorKind.NotFound);
+        }
+
+        if (lessonEvent.IsJustified)
+        {
+            return Result<SubmitJustificationResponse>.Failure(
+                "This lesson event is already justified.",
+                ResultErrorKind.Conflict);
+        }
+
+        var hasPendingRequest = await dbContext.EventJustificationRequests
+            .AsNoTracking()
+            .AnyAsync(
+                item => item.LessonEventId == eventId && !item.WasHandled,
+                cancellationToken);
+
+        if (hasPendingRequest)
+        {
+            return Result<SubmitJustificationResponse>.Failure(
+                "A justification request for this lesson event is already pending.",
+                ResultErrorKind.Conflict);
+        }
+
+        var justificationRequest = new EventJustificationRequest
+        {
+            LessonEventId = eventId,
+            UserId = callerUserId,
+            Message = message,
+            SentAt = _timeProvider.GetUtcNow().UtcDateTime,
+            WasHandled = false
+        };
+
+        dbContext.EventJustificationRequests.Add(justificationRequest);
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
+        {
+            dbContext.ChangeTracker.Clear();
+            return Result<SubmitJustificationResponse>.Failure(
+                "A justification request for this lesson event is already pending.",
+                ResultErrorKind.Conflict);
+        }
+
+        return Result<SubmitJustificationResponse>.Success(new SubmitJustificationResponse(
+            justificationRequest.Id,
+            justificationRequest.Message,
+            justificationRequest.SentAt,
+            justificationRequest.WasHandled));
     }
 
     private async Task<(DateOnly Today, Result? Error)> ResolveAndAuthorizeAccessAsync(

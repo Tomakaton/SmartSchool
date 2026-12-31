@@ -14,4 +14,20 @@ public interface IStudentPortalService
         Guid callerUserId,
         Guid studentId,
         CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResponse<StudentLessonEventResponse>>> GetLessonEventsAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        int page,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SubmitJustificationResponse>> SubmitJustificationAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        long eventId,
+        SubmitJustificationRequest request,
+        CancellationToken cancellationToken = default);
 }

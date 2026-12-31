@@ -40,4 +40,66 @@ public class StudentsController(IStudentPortalService studentPortalService) : Ap
 
         return Ok(result.Value);
     }
+
+    /// <summary>Returns paginated lesson events for the student in the institution's current semester.</summary>
+    [Authorize(Policy = PolicyNames.StudentOrParent)]
+    [HttpGet("lessons/events")]
+    public async Task<ActionResult<PagedResponse<StudentLessonEventResponse>>> GetLessonEvents(
+        Guid institutionId,
+        Guid studentId,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await studentPortalService.GetLessonEventsAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            page,
+            limit,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Submits a justification request for a specific lesson event.</summary>
+    [Authorize(Policy = PolicyNames.Student)]
+    [HttpPost("lessons/events/{eventId:long}/justify")]
+    public async Task<ActionResult<SubmitJustificationResponse>> SubmitJustification(
+        Guid institutionId,
+        Guid studentId,
+        long eventId,
+        SubmitJustificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await studentPortalService.SubmitJustificationAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            eventId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, result.Value);
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartSchool.API.Contracts.Common;
+using SmartSchool.API.Contracts.Student;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
@@ -109,6 +110,69 @@ public class StudentPortalServiceTests
             Assert.That(otherStudentResult.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
             Assert.That(parentResult.Succeeded, Is.False);
             Assert.That(parentResult.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+        });
+    }
+
+    [Test]
+    public async Task LessonEventsAndJustification_FiltersCurrentSemesterAllowsLinkedParentAndBlocksDuplicatePending()
+    {
+        var currentOffering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _currentTerm.Id, Name = "Math 101", GradeLevel = 12, Units = 5 };
+        var oldOffering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _oldTerm.Id, Name = "Math Old", GradeLevel = 11, Units = 5 };
+        _dbContext.CourseOfferings.AddRange(currentOffering, oldOffering);
+        await _dbContext.SaveChangesAsync();
+
+        _dbContext.CourseInstructors.Add(new CourseInstructor { CourseOfferingId = currentOffering.Id, InstructorUserId = _teacher.Id, InstructorRole = InstructorRole.Primary });
+        var currentTemplate = new LessonTemplate { CourseOfferingId = currentOffering.Id, RoomId = _room303.Id, DayOfWeek = 1, StartTime = new(12, 0), EndTime = new(14, 0), IsActive = true };
+        var oldTemplate = new LessonTemplate { CourseOfferingId = oldOffering.Id, RoomId = _room303.Id, DayOfWeek = 1, StartTime = new(12, 0), EndTime = new(14, 0), IsActive = true };
+        _dbContext.LessonTemplates.AddRange(currentTemplate, oldTemplate);
+        await _dbContext.SaveChangesAsync();
+
+        var currentLesson = new Lesson { LessonTemplateId = currentTemplate.Id, Date = new(2026, 10, 22) };
+        var oldLesson = new Lesson { LessonTemplateId = oldTemplate.Id, Date = new(2025, 10, 22) };
+        _dbContext.Lessons.AddRange(currentLesson, oldLesson);
+        await _dbContext.SaveChangesAsync();
+
+        var currentEvent = new LessonEvent { LessonId = currentLesson.Id, UserId = _student.Id, Type = LessonEventType.Late, IsJustified = false };
+        var oldEvent = new LessonEvent { LessonId = oldLesson.Id, UserId = _student.Id, Type = LessonEventType.Absent, IsJustified = false };
+        _dbContext.LessonEvents.AddRange(currentEvent, oldEvent);
+        await _dbContext.SaveChangesAsync();
+
+        var studentEvents = await _service.GetLessonEventsAsync(_school.Id, _student.Id, _student.Id, 1, 20);
+        var linkedParentEvents = await _service.GetLessonEventsAsync(_school.Id, _linkedParent.Id, _student.Id, 1, 20);
+        var unlinkedParentEvents = await _service.GetLessonEventsAsync(_school.Id, _unlinkedParent.Id, _student.Id, 1, 20);
+
+        var parentJustifyDenied = await _service.SubmitJustificationAsync(
+            _school.Id, _linkedParent.Id, _student.Id, currentEvent.Id, new SubmitJustificationRequest("Parent trying"));
+        var firstJustify = await _service.SubmitJustificationAsync(
+            _school.Id, _student.Id, _student.Id, currentEvent.Id, new SubmitJustificationRequest("Medical appointment reason"));
+        var duplicatePending = await _service.SubmitJustificationAsync(
+            _school.Id, _student.Id, _student.Id, currentEvent.Id, new SubmitJustificationRequest("Second attempt"));
+
+        // Reject first request -> student may submit a new one.
+        var req = await _dbContext.EventJustificationRequests.SingleAsync(r => r.Id == firstJustify.Value!.Id);
+        req.WasHandled = true;
+        await _dbContext.SaveChangesAsync();
+
+        var afterRejection = await _service.SubmitJustificationAsync(
+            _school.Id, _student.Id, _student.Id, currentEvent.Id, new SubmitJustificationRequest("Updated doctor note"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(studentEvents.Succeeded, Is.True, studentEvents.Error);
+            Assert.That(studentEvents.Value!.Total, Is.EqualTo(1));
+            Assert.That(studentEvents.Value.Items[0].Id, Is.EqualTo(currentEvent.Id));
+            Assert.That(studentEvents.Value.Items[0].Lesson.InstructorName, Is.EqualTo("Albert Einstein"));
+            Assert.That(linkedParentEvents.Succeeded, Is.True);
+            Assert.That(linkedParentEvents.Value!.Total, Is.EqualTo(1));
+            Assert.That(unlinkedParentEvents.Succeeded, Is.False);
+            Assert.That(unlinkedParentEvents.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+            Assert.That(parentJustifyDenied.Succeeded, Is.False);
+            Assert.That(parentJustifyDenied.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+            Assert.That(firstJustify.Succeeded, Is.True, firstJustify.Error);
+            Assert.That(firstJustify.Value!.WasHandled, Is.False);
+            Assert.That(duplicatePending.Succeeded, Is.False);
+            Assert.That(duplicatePending.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(afterRejection.Succeeded, Is.True, afterRejection.Error);
         });
     }
 
