@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Authorization;
 
@@ -25,5 +26,16 @@ public static class AuthorizationPolicies
             .AddPolicy(PolicyNames.StudentOrParent, policy =>
                 policy.AddRequirements(new InstitutionRoleRequirement(
                     RoleNames.Student,
-                    RoleNames.Parent)));
+                    RoleNames.Parent)))
+            .AddPolicy(PolicyNames.CourseInstructor, policy =>
+                policy.AddRequirements(new CourseInstructorRequirement(
+                    InstructorRole.Primary,
+                    InstructorRole.CoTeacher,
+                    InstructorRole.TeacherAssistant,
+                    InstructorRole.Substitute)))
+            .AddPolicy(PolicyNames.CourseLeadInstructor, policy =>
+                policy.AddRequirements(new CourseInstructorRequirement(
+                    InstructorRole.Primary,
+                    InstructorRole.CoTeacher,
+                    InstructorRole.Substitute)));
 }

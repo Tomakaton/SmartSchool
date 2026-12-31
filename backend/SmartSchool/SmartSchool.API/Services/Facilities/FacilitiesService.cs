@@ -4,12 +4,16 @@ using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.Facilities;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
+using SmartSchool.API.Models.Enums;
 
 namespace SmartSchool.API.Services.Facilities;
 
 /// <inheritdoc />
-public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilitiesService
+public sealed class FacilitiesService(
+    ApplicationDbContext dbContext,
+    TimeProvider? timeProvider = null) : IFacilitiesService
 {
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     /// <inheritdoc />
     public async Task<IReadOnlyList<BuildingResponse>> GetBuildingsAsync(
         Guid institutionId,
@@ -142,6 +146,15 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
             }
 
             upsertPlan = planResult.Value!;
+
+            var capacityError = await ValidateRoomCapacityReductionsAsync(
+                institutionId,
+                upsertPlan.Updates,
+                cancellationToken);
+            if (capacityError is not null)
+            {
+                return capacityError;
+            }
         }
 
         building.Name = name;
@@ -174,6 +187,70 @@ public sealed class FacilitiesService(ApplicationDbContext dbContext) : IFacilit
         }
 
         return Result.Success();
+    }
+
+    private async Task<Result?> ValidateRoomCapacityReductionsAsync(
+        Guid institutionId,
+        IReadOnlyList<(Room Room, string RoomNumber, int Capacity)> roomUpdates,
+        CancellationToken cancellationToken)
+    {
+        var reducedRooms = roomUpdates
+            .Where(update => update.Capacity < update.Room.Capacity)
+            .ToList();
+
+        if (reducedRooms.Count == 0)
+        {
+            return null;
+        }
+
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return null;
+        }
+
+        var reducedRoomIds = reducedRooms.Select(update => update.Room.Id).ToList();
+        var activeTemplateOfferings = await dbContext.LessonTemplates
+            .AsNoTracking()
+            .Where(template => template.IsActive && reducedRoomIds.Contains(template.RoomId))
+            .Select(template => new { template.RoomId, template.CourseOfferingId })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (activeTemplateOfferings.Count == 0)
+        {
+            return null;
+        }
+
+        var offeringIds = activeTemplateOfferings.Select(item => item.CourseOfferingId).Distinct().ToList();
+        var enrollmentCounts = await dbContext.Enrollments
+            .AsNoTracking()
+            .Where(enrollment =>
+                offeringIds.Contains(enrollment.CourseOfferingId)
+                && enrollment.Status == EnrollmentStatus.Active
+                && enrollment.EnrolledFrom <= today.Value
+                && (enrollment.EnrolledTo == null || enrollment.EnrolledTo >= today.Value))
+            .GroupBy(enrollment => enrollment.CourseOfferingId)
+            .Select(group => new { CourseOfferingId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(item => item.CourseOfferingId, item => item.Count, cancellationToken);
+
+        foreach (var (room, roomNumber, newCapacity) in reducedRooms)
+        {
+            var maxScheduledClassSize = activeTemplateOfferings
+                .Where(item => item.RoomId == room.Id)
+                .Select(item => enrollmentCounts.GetValueOrDefault(item.CourseOfferingId))
+                .DefaultIfEmpty(0)
+                .Max();
+
+            if (newCapacity < maxScheduledClassSize)
+            {
+                return Result.Failure(
+                    $"Cannot reduce room '{roomNumber}' capacity to {newCapacity} because a scheduled class has {maxScheduledClassSize} enrolled students.",
+                    ResultErrorKind.Conflict);
+            }
+        }
+
+        return null;
     }
 
     private async Task SaveStagedRoomUpsertsAsync(

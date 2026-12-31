@@ -25,4 +25,17 @@ public static class RoleNames
         Student,
         Parent
     ];
+
+    /// <summary>Roles assignable within an institution (excludes <see cref="PlatformAdmin"/>).</summary>
+    public static IReadOnlySet<string> TenantRoles { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        InstitutionAdmin,
+        InstitutionManager,
+        Teacher,
+        Student,
+        Parent
+    };
+
+    public static bool IsTenantRole(string? role) =>
+        role is not null && TenantRoles.Contains(role);
 }
