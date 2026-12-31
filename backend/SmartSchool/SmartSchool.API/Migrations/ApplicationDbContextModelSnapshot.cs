@@ -67,6 +67,102 @@ namespace SmartSchool.API.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Assessment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsExternal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsPublished")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("MaxScore")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PublishedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("Weight")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CourseOfferingId")
+                        .HasDatabaseName("IX_Assessments_CourseOfferingId");
+
+                    b.HasIndex("PublishedByUserId");
+
+                    b.ToTable("Assessments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Assessments_MaxScore", "\"MaxScore\" >= 1");
+
+                            t.HasCheckConstraint("CK_Assessments_Type", "\"Type\" IN ('TEST', 'QUIZ', 'PROJECT', 'HOMEWORK', 'EXAM', 'LAB', 'PARTICIPATION', 'OTHER')");
+
+                            t.HasCheckConstraint("CK_Assessments_Weight", "\"Weight\" >= 1 AND \"Weight\" <= 100");
+                        });
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.AssessmentResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssessmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RawScore")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("StudentUserId")
+                        .HasDatabaseName("IX_AssessmentResults_StudentUserId");
+
+                    b.HasIndex("AssessmentId", "StudentUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AssessmentResults_AssessmentId_StudentUserId");
+
+                    b.ToTable("AssessmentResults", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AssessmentResults_RawScore", "\"RawScore\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
                 {
                     b.Property<long>("Id")
@@ -301,6 +397,51 @@ namespace SmartSchool.API.Migrations
                         .HasDatabaseName("IX_EventJustificationRequests_UserId");
 
                     b.ToTable("EventJustificationRequests", (string)null);
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.FinalOutcome", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CalculatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CourseOfferingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("FinalScore")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsFinal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StudentUserId", "CourseOfferingId")
+                        .HasDatabaseName("IX_FinalOutcomes_StudentUserId_CourseOfferingId");
+
+                    b.HasIndex("CourseOfferingId", "StudentUserId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("IX_FinalOutcomes_CourseOfferingId_StudentUserId_Version");
+
+                    b.ToTable("FinalOutcomes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FinalOutcomes_FinalScore", "\"FinalScore\" >= 0 AND \"FinalScore\" <= 100");
+
+                            t.HasCheckConstraint("CK_FinalOutcomes_Version", "\"Version\" >= 1");
+                        });
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
@@ -1017,6 +1158,51 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("Institution");
                 });
 
+            modelBuilder.Entity("SmartSchool.API.Models.Assessment", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.CourseOffering", "CourseOffering")
+                        .WithMany()
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "PublishedByUser")
+                        .WithMany()
+                        .HasForeignKey("PublishedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("PublishedByUser");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.AssessmentResult", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.Assessment", "Assessment")
+                        .WithMany("Results")
+                        .HasForeignKey("AssessmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "RecordedByUser")
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "StudentUser")
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Assessment");
+
+                    b.Navigation("RecordedByUser");
+
+                    b.Navigation("StudentUser");
+                });
+
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>
                 {
                     b.HasOne("SmartSchool.API.Models.Institution", "Institution")
@@ -1128,6 +1314,25 @@ namespace SmartSchool.API.Migrations
                     b.Navigation("LessonEvent");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.FinalOutcome", b =>
+                {
+                    b.HasOne("SmartSchool.API.Models.CourseOffering", "CourseOffering")
+                        .WithMany()
+                        .HasForeignKey("CourseOfferingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartSchool.API.Models.User", "StudentUser")
+                        .WithMany()
+                        .HasForeignKey("StudentUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CourseOffering");
+
+                    b.Navigation("StudentUser");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Homeroom", b =>
@@ -1343,6 +1548,11 @@ namespace SmartSchool.API.Migrations
             modelBuilder.Entity("SmartSchool.API.Models.AcademicYear", b =>
                 {
                     b.Navigation("Terms");
+                });
+
+            modelBuilder.Entity("SmartSchool.API.Models.Assessment", b =>
+                {
+                    b.Navigation("Results");
                 });
 
             modelBuilder.Entity("SmartSchool.API.Models.Building", b =>

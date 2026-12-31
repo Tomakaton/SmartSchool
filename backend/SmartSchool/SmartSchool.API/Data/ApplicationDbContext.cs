@@ -20,6 +20,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<LessonEvent> LessonEvents => Set<LessonEvent>();
     public DbSet<EventJustificationRequest> EventJustificationRequests => Set<EventJustificationRequest>();
+    public DbSet<Assessment> Assessments => Set<Assessment>();
+    public DbSet<AssessmentResult> AssessmentResults => Set<AssessmentResult>();
+    public DbSet<FinalOutcome> FinalOutcomes => Set<FinalOutcome>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserInfo> UserInfos => Set<UserInfo>();
     public DbSet<Role> Roles => Set<Role>();
