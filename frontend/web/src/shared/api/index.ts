@@ -12,10 +12,12 @@ export {
 } from './tokenStorage'
 export {
   ApiError,
+  type AssessmentType,
   type AuthTokenPair,
   type Gender,
   type InstitutionRegistrationRequestStatus,
   type InstitutionStatus,
+  type LessonEventType,
   type PagedResponse,
   type ProblemDetails,
   type RegistrationRequestDecision,

@@ -1,7 +1,9 @@
 import type {
+  AssessmentType,
   Gender,
   InstitutionRegistrationRequestStatus,
   InstitutionStatus,
+  LessonEventType,
   RoleName,
 } from '@/shared/api'
 import type { SelectOption, StatusMenuOption, StatusTone } from '@/shared/ui'
@@ -83,3 +85,35 @@ export const TIME_ZONE_OPTIONS: readonly SelectOption[] = [
   { value: 'Europe/London', label: 'Europe/London' },
   { value: 'America/New_York', label: 'America/New_York' },
 ]
+
+export const ASSESSMENT_TYPE_LABELS: Record<AssessmentType, string> = {
+  TEST: 'מבחן',
+  QUIZ: 'בוחן',
+  PROJECT: 'פרויקט',
+  HOMEWORK: 'שיעורי בית',
+  EXAM: 'בגרות / מבחן מסכם',
+  LAB: 'מעבדה',
+  PARTICIPATION: 'השתתפות',
+  OTHER: 'אחר',
+}
+
+export const ASSESSMENT_TYPE_OPTIONS: readonly SelectOption[] = (
+  [
+    'TEST',
+    'QUIZ',
+    'PROJECT',
+    'HOMEWORK',
+    'EXAM',
+    'LAB',
+    'PARTICIPATION',
+    'OTHER',
+  ] as const
+).map((value) => ({
+  value,
+  label: ASSESSMENT_TYPE_LABELS[value],
+}))
+
+export const LESSON_EVENT_TYPE_LABELS: Record<LessonEventType, string> = {
+  ABSENT: 'חיסור',
+  LATE: 'איחור',
+}

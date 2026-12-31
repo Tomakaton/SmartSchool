@@ -56,3 +56,17 @@ export function isAssignmentActive(validTo: string | null): boolean {
   if (Number.isNaN(end.getTime())) return true
   return end.getTime() >= Date.now()
 }
+
+/**
+ * Converts a JS Date into ISO day-of-week numbering matching LessonTemplate.cs
+ * (1 = Monday ... 7 = Sunday).
+ */
+export function toIsoDayOfWeek(date: Date): number {
+  const jsDay = date.getDay()
+  return jsDay === 0 ? 7 : jsDay
+}
+
+export function formatTimeOnly(value: string): string {
+  const match = value.match(/^(\d{2}:\d{2})/)
+  return match ? match[1] : value
+}
