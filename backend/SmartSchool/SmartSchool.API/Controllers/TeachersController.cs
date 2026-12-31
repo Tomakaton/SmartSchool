@@ -13,7 +13,9 @@ namespace SmartSchool.API.Controllers;
 /// </summary>
 [Route("api/institutions/{institutionId:guid}/teachers/{teacherId:guid}")]
 [Authorize(Policy = PolicyNames.Teacher)]
-public class TeachersController(ITeacherOfferingService teacherOfferingService) : ApiControllerBase
+public class TeachersController(
+    ITeacherOfferingService teacherOfferingService,
+    ITeacherAttendanceService teacherAttendanceService) : ApiControllerBase
 {
     /// <summary>Returns the active course offerings assigned to the teacher within the institution.</summary>
     [HttpGet("course-offerings")]
@@ -65,5 +67,127 @@ public class TeachersController(ITeacherOfferingService teacherOfferingService) 
         }
 
         return Ok(result.Value);
+    }
+
+    /// <summary>Returns the active lesson templates defined for the course offering.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/lessons")]
+    public async Task<ActionResult<IReadOnlyList<TeacherLessonTemplateResponse>>> GetLessonTemplates(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherAttendanceService.GetLessonTemplatesAsync(
+            institutionId,
+            offeringId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Idempotently ensures a concrete lesson exists for the offering on the given date and slot.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpPost("course-offerings/{offeringId:guid}/lessons/ensure")]
+    public async Task<ActionResult<EnsureLessonResponse>> EnsureLesson(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        EnsureLessonRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherAttendanceService.EnsureLessonAsync(
+            institutionId,
+            offeringId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Returns attendance events recorded for a specific lesson instance.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/lessons/{lessonId:guid}/events")]
+    public async Task<ActionResult<IReadOnlyList<TeacherLessonEventResponse>>> GetLessonEvents(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid lessonId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherAttendanceService.GetLessonEventsAsync(
+            institutionId,
+            offeringId,
+            lessonId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Idempotently creates or updates attendance events for students in a lesson.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpPost("course-offerings/{offeringId:guid}/lessons/{lessonId:guid}")]
+    public async Task<ActionResult> UpsertLessonEvents(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid lessonId,
+        UpsertLessonEventsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherAttendanceService.UpsertLessonEventsAsync(
+            institutionId,
+            offeringId,
+            lessonId,
+            request,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Removes a recorded lesson event, returning the student to present.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpDelete("course-offerings/{offeringId:guid}/lessons/{lessonId:guid}/events/{eventId:long}")]
+    public async Task<ActionResult> DeleteLessonEvent(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        Guid lessonId,
+        long eventId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherAttendanceService.DeleteLessonEventAsync(
+            institutionId,
+            offeringId,
+            lessonId,
+            eventId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
     }
 }

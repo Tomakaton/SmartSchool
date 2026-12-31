@@ -75,6 +75,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IScheduleSnapshotLoader, ScheduleSnapshotLoader>();
         services.AddScoped<ILessonTemplateService, LessonTemplateService>();
         services.AddScoped<ITeacherOfferingService, TeacherOfferingService>();
+        services.AddScoped<ITeacherAttendanceService, TeacherAttendanceService>();
         services.AddScoped<IAdminInstitutionService, AdminInstitutionService>();
         services.AddScoped<IAdminUserService, AdminUserService>();
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
