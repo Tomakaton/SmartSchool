@@ -1,12 +1,14 @@
-import { useState } from 'react'
-import { GraduationCap, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { GraduationCap, Plus, Trash2 } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { CreateAssessmentModal } from '@/features/teacher/components/CreateAssessmentModal'
 import {
-  useClassAssessments,
-  useTeacherClass,
+  useDeleteOfferingAssessment,
+  useOfferingAssessments,
+  useTeacherCourseOfferings,
 } from '@/features/teacher/queries'
-import type { AssessmentType } from '@/features/teacher/types'
+import { useTeacherScope } from '@/features/teacher/useTeacherScope'
+import { getErrorMessage } from '@/shared/api'
 import { PageHeader } from '@/shared/layout'
 import {
   AlertBanner,
@@ -17,43 +19,92 @@ import {
   Skeleton,
   StatusBadge,
 } from '@/shared/ui'
-import { formatDate } from '@/shared/utils/formatters'
-
-const ASSESSMENT_TYPE_LABELS: Record<AssessmentType, string> = {
-  EXAM: 'מבחן',
-  QUIZ: 'בוחן',
-  ASSIGNMENT: 'עבודה',
-  PROJECT: 'פרויקט',
-}
+import { ASSESSMENT_TYPE_LABELS } from '@/shared/utils/enums'
 
 export function TeacherAssessmentsPage() {
   const { classId = '' } = useParams<{ classId: string }>()
   const navigate = useNavigate()
+  const { scope } = useTeacherScope()
   const [createOpen, setCreateOpen] = useState(false)
-  const [feedback, setFeedback] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'error'
+    message: string
+  } | null>(null)
 
-  const classQuery = useTeacherClass(classId)
-  const assessmentsQuery = useClassAssessments(classId)
+  const offeringsQuery = useTeacherCourseOfferings(scope)
+  const assessmentsQuery = useOfferingAssessments(scope, classId)
+  const deleteMutation = useDeleteOfferingAssessment(scope, classId)
 
-  const assessments = assessmentsQuery.data ?? []
-  const cls = classQuery.data
+  const offering = (offeringsQuery.data ?? []).find((o) => o.id === classId)
+  const assessments = useMemo(
+    () => assessmentsQuery.data ?? [],
+    [assessmentsQuery.data],
+  )
+  const totalWeight = useMemo(
+    () => assessments.reduce((sum, item) => sum + item.weight, 0),
+    [assessments],
+  )
+
+  const handleDelete = async (assessmentId: string, name: string) => {
+    setFeedback(null)
+    try {
+      await deleteMutation.mutateAsync(assessmentId)
+      setFeedback({
+        tone: 'success',
+        message: `ההערכה "${name}" נמחקה.`,
+      })
+    } catch (error) {
+      setFeedback({
+        tone: 'error',
+        message: getErrorMessage(error),
+      })
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="מבחנים וציונים"
-        subtitle={cls ? `${cls.subject} · כיתה ${cls.name}` : undefined}
+        subtitle={
+          offering ? `${offering.courseName} · ${offering.name}` : undefined
+        }
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-            הוספת הערכה
-          </Button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {assessments.length > 0 ? (
+              <StatusBadge
+                tone={totalWeight === 100 ? 'active' : 'pending'}
+                label={`סה״כ משקל: ${totalWeight}% / 100%`}
+              />
+            ) : null}
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+              הוספת הערכה
+            </Button>
+          </div>
         }
       />
 
-      {feedback ? <AlertBanner tone="success">{feedback}</AlertBanner> : null}
+      {feedback ? (
+        <AlertBanner tone={feedback.tone}>{feedback.message}</AlertBanner>
+      ) : null}
 
-      {assessmentsQuery.isPending ? (
+      {assessmentsQuery.isError ? (
+        <AlertBanner
+          tone="error"
+          title="שגיאה בטעינת ההערכות"
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void assessmentsQuery.refetch()}
+            >
+              נסה שוב
+            </Button>
+          }
+        >
+          {getErrorMessage(assessmentsQuery.error)}
+        </AlertBanner>
+      ) : assessmentsQuery.isPending ? (
         <div className="flex flex-col gap-2.5">
           {Array.from({ length: 3 }, (_, index) => (
             <Skeleton key={index} className="h-16 w-full rounded-card" />
@@ -63,7 +114,7 @@ export function TeacherAssessmentsPage() {
         <EmptyState
           icon={GraduationCap}
           title="אין הערכות עדיין"
-          description="ניתן להוסיף מבחן, בוחן או עבודה ולהזין ציונים עבור תלמידי הכיתה."
+          description="ניתן להוסיף מבחן, בוחן או עבודה ולהזין ציונים עבור תלמידי הקבוצה."
           action={
             <Button onClick={() => setCreateOpen(true)}>
               <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -73,68 +124,82 @@ export function TeacherAssessmentsPage() {
         />
       ) : (
         <ClickableCardList
-          hint="לחיצה על הערכה פותחת את מסך הזנת הציונים"
-          gridClassName="grid-cols-[minmax(0,1.8fr)_minmax(0,0.7fr)_minmax(0,0.8fr)_minmax(0,0.6fr)_minmax(0,0.9fr)_minmax(0,0.7fr)]"
+          hint="לחיצה על הערכה פותחת את מסך הזנת הציונים והפרסום"
+          gridClassName="grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)_minmax(0,0.6fr)_minmax(0,0.7fr)_minmax(0,0.8fr)]"
           columns={[
-            { id: 'title', label: 'שם ההערכה' },
+            { id: 'name', label: 'שם ההערכה' },
             { id: 'type', label: 'סוג' },
-            { id: 'date', label: 'תאריך' },
             { id: 'weight', label: 'משקל' },
-            { id: 'progress', label: 'הוזנו ציונים' },
-            { id: 'average', label: 'ממוצע' },
+            { id: 'maxScore', label: 'ציון מרבי' },
+            { id: 'status', label: 'סטטוס פרסום' },
           ]}
         >
-          {assessments.map((assessment) => {
-            const isComplete =
-              assessment.gradedCount === assessment.totalStudents
-
-            return (
-              <ClickableCardRow
-                key={assessment.id}
-                trailing="chevron"
-                ariaLabel={`הזנת ציונים עבור ${assessment.title}`}
-                onClick={() =>
-                  navigate(
-                    `/teacher/classes/${classId}/assessments/${assessment.id}`,
-                  )
-                }
-              >
-                <div className="grid grid-cols-[minmax(0,1.8fr)_minmax(0,0.7fr)_minmax(0,0.8fr)_minmax(0,0.6fr)_minmax(0,0.9fr)_minmax(0,0.7fr)] items-center gap-4">
-                  <span className="truncate text-[15px] font-medium text-ink">
-                    {assessment.title}
-                  </span>
-
-                  <div>
-                    <StatusBadge
-                      tone={assessment.type === 'EXAM' ? 'info' : 'archived'}
-                      label={ASSESSMENT_TYPE_LABELS[assessment.type]}
-                    />
-                  </div>
-
-                  <span className="text-[14px] text-muted">
-                    {formatDate(assessment.date)}
-                  </span>
-
-                  <span className="text-[14px] text-muted">
-                    {assessment.weightPercent}%
-                  </span>
-
-                  <div>
-                    <StatusBadge
-                      tone={isComplete ? 'active' : 'pending'}
-                      label={`${assessment.gradedCount} / ${assessment.totalStudents}`}
-                    />
-                  </div>
-
-                  <span className="text-[15px] font-semibold text-ink tabular-nums">
-                    {assessment.averageScore !== null
-                      ? assessment.averageScore
-                      : '—'}
-                  </span>
+          {assessments.map((assessment) => (
+            <ClickableCardRow
+              key={assessment.id}
+              trailing={
+                !assessment.isPublished ? (
+                  <button
+                    type="button"
+                    aria-label={`מחיקת ההערכה ${assessment.name}`}
+                    disabled={deleteMutation.isPending}
+                    onClick={() =>
+                      void handleDelete(assessment.id, assessment.name)
+                    }
+                    className="inline-flex size-7 items-center justify-center rounded-md text-placeholder transition-colors hover:bg-danger-bg hover:text-danger-text"
+                  >
+                    <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                ) : (
+                  'chevron'
+                )
+              }
+              ariaLabel={`הזנת ציונים עבור ${assessment.name}`}
+              onClick={() =>
+                navigate(
+                  `/teacher/classes/${classId}/assessments/${assessment.id}`,
+                )
+              }
+            >
+              <div className="grid grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)_minmax(0,0.6fr)_minmax(0,0.7fr)_minmax(0,0.8fr)] items-center gap-4">
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium text-ink">
+                    {assessment.name}
+                  </p>
+                  {assessment.isExternal ? (
+                    <p className="text-[12px] text-muted">הערכה חיצונית</p>
+                  ) : null}
                 </div>
-              </ClickableCardRow>
-            )
-          })}
+
+                <div>
+                  <StatusBadge
+                    tone={
+                      assessment.type === 'EXAM' || assessment.type === 'TEST'
+                        ? 'info'
+                        : 'archived'
+                    }
+                    label={ASSESSMENT_TYPE_LABELS[assessment.type]}
+                  />
+                </div>
+
+                <span className="text-[14px] text-muted">
+                  {assessment.weight}%
+                </span>
+
+                <span className="text-[14px] text-muted tabular-nums">
+                  {assessment.maxScore}
+                </span>
+
+                <div>
+                  <StatusBadge
+                    tone={assessment.isPublished ? 'active' : 'pending'}
+                    label={assessment.isPublished ? 'מפורסם' : 'טיוטה'}
+                    withDot
+                  />
+                </div>
+              </div>
+            </ClickableCardRow>
+          ))}
         </ClickableCardList>
       )}
 
@@ -142,8 +207,11 @@ export function TeacherAssessmentsPage() {
         classId={classId}
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={(title) =>
-          setFeedback(`ההערכה "${title}" נוצרה בהצלחה.`)
+        onCreated={(name) =>
+          setFeedback({
+            tone: 'success',
+            message: `ההערכה "${name}" נוצרה בהצלחה.`,
+          })
         }
       />
     </div>

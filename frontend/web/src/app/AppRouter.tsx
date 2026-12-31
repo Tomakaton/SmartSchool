@@ -1,32 +1,14 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   BookOpen,
   Building2,
   Calendar,
+  Loader2,
   Settings,
   ShieldCheck,
 } from 'lucide-react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
-import { AdminLayout } from '@/features/admin/AdminLayout'
-import { AdminInstitutionsPage } from '@/features/admin/pages/AdminInstitutionsPage'
-import { AdminRegistrationRequestsPage } from '@/features/admin/pages/AdminRegistrationRequestsPage'
-import { AdminUserDetailPage } from '@/features/admin/pages/AdminUserDetailPage'
-import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage'
 import { AccountSettingsModal } from '@/features/auth/components/AccountSettingsModal'
-import { LoginPage } from '@/features/auth/pages/LoginPage'
-import { RegisterInstitutionConfirmationPage } from '@/features/auth/pages/RegisterInstitutionConfirmationPage'
-import { RegisterInstitutionPage } from '@/features/auth/pages/RegisterInstitutionPage'
-import { StudentLayout } from '@/features/student/StudentLayout'
-import { StudentGradesPage } from '@/features/student/pages/StudentGradesPage'
-import { StudentLessonEventsPage } from '@/features/student/pages/StudentLessonEventsPage'
-import { StudentWeeklySchedulePage } from '@/features/student/pages/StudentWeeklySchedulePage'
-import { TeacherLayout } from '@/features/teacher/TeacherLayout'
-import { TeacherAssessmentsPage } from '@/features/teacher/pages/TeacherAssessmentsPage'
-import { TeacherClassAttendancePage } from '@/features/teacher/pages/TeacherClassAttendancePage'
-import { TeacherClassesPage } from '@/features/teacher/pages/TeacherClassesPage'
-import { TeacherGradeEntryPage } from '@/features/teacher/pages/TeacherGradeEntryPage'
-import { TeacherJustificationDetailPage } from '@/features/teacher/pages/TeacherJustificationDetailPage'
-import { TeacherJustificationsPage } from '@/features/teacher/pages/TeacherJustificationsPage'
 import { Button, EmptyState, StatusBadge } from '@/shared/ui'
 import { getRoleLabel } from '@/shared/utils/enums'
 import { formatFullName } from '@/shared/utils/formatters'
@@ -36,6 +18,125 @@ import {
   RequireAuth,
   RequirePlatformAdmin,
 } from './RouteGuards'
+
+const LoginPage = lazy(() =>
+  import('@/features/auth/pages/LoginPage').then((m) => ({
+    default: m.LoginPage,
+  })),
+)
+const RegisterInstitutionPage = lazy(() =>
+  import('@/features/auth/pages/RegisterInstitutionPage').then((m) => ({
+    default: m.RegisterInstitutionPage,
+  })),
+)
+const RegisterInstitutionConfirmationPage = lazy(() =>
+  import('@/features/auth/pages/RegisterInstitutionConfirmationPage').then(
+    (m) => ({
+      default: m.RegisterInstitutionConfirmationPage,
+    }),
+  ),
+)
+
+const AdminLayout = lazy(() =>
+  import('@/features/admin/AdminLayout').then((m) => ({
+    default: m.AdminLayout,
+  })),
+)
+const AdminInstitutionsPage = lazy(() =>
+  import('@/features/admin/pages/AdminInstitutionsPage').then((m) => ({
+    default: m.AdminInstitutionsPage,
+  })),
+)
+const AdminRegistrationRequestsPage = lazy(() =>
+  import('@/features/admin/pages/AdminRegistrationRequestsPage').then((m) => ({
+    default: m.AdminRegistrationRequestsPage,
+  })),
+)
+const AdminUsersPage = lazy(() =>
+  import('@/features/admin/pages/AdminUsersPage').then((m) => ({
+    default: m.AdminUsersPage,
+  })),
+)
+const AdminUserDetailPage = lazy(() =>
+  import('@/features/admin/pages/AdminUserDetailPage').then((m) => ({
+    default: m.AdminUserDetailPage,
+  })),
+)
+
+const StudentLayout = lazy(() =>
+  import('@/features/student/StudentLayout').then((m) => ({
+    default: m.StudentLayout,
+  })),
+)
+const StudentWeeklySchedulePage = lazy(() =>
+  import('@/features/student/pages/StudentWeeklySchedulePage').then((m) => ({
+    default: m.StudentWeeklySchedulePage,
+  })),
+)
+const StudentGradesPage = lazy(() =>
+  import('@/features/student/pages/StudentGradesPage').then((m) => ({
+    default: m.StudentGradesPage,
+  })),
+)
+const StudentLessonEventsPage = lazy(() =>
+  import('@/features/student/pages/StudentLessonEventsPage').then((m) => ({
+    default: m.StudentLessonEventsPage,
+  })),
+)
+
+const TeacherLayout = lazy(() =>
+  import('@/features/teacher/TeacherLayout').then((m) => ({
+    default: m.TeacherLayout,
+  })),
+)
+const TeacherClassesPage = lazy(() =>
+  import('@/features/teacher/pages/TeacherClassesPage').then((m) => ({
+    default: m.TeacherClassesPage,
+  })),
+)
+const TeacherClassAttendancePage = lazy(() =>
+  import('@/features/teacher/pages/TeacherClassAttendancePage').then((m) => ({
+    default: m.TeacherClassAttendancePage,
+  })),
+)
+const TeacherAssessmentsPage = lazy(() =>
+  import('@/features/teacher/pages/TeacherAssessmentsPage').then((m) => ({
+    default: m.TeacherAssessmentsPage,
+  })),
+)
+const TeacherGradeEntryPage = lazy(() =>
+  import('@/features/teacher/pages/TeacherGradeEntryPage').then((m) => ({
+    default: m.TeacherGradeEntryPage,
+  })),
+)
+const TeacherJustificationsPage = lazy(() =>
+  import('@/features/teacher/pages/TeacherJustificationsPage').then((m) => ({
+    default: m.TeacherJustificationsPage,
+  })),
+)
+const TeacherJustificationDetailPage = lazy(() =>
+  import('@/features/teacher/pages/TeacherJustificationDetailPage').then(
+    (m) => ({
+      default: m.TeacherJustificationDetailPage,
+    }),
+  ),
+)
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-canvas">
+      <div className="flex flex-col items-center gap-3 text-muted">
+        <Loader2
+          size={26}
+          strokeWidth={1.75}
+          className="animate-spin text-primary"
+          aria-hidden="true"
+        />
+        <span className="text-[14px]">טוען עמוד...</span>
+      </div>
+    </div>
+  )
+}
 
 function resolveDefaultRoute(
   isPlatformAdmin: boolean,
@@ -92,7 +193,6 @@ function PortalHubPage() {
           </Button>
         </div>
 
-        {/* Available Portals */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {isPlatformAdmin ? (
             <Link
@@ -200,85 +300,87 @@ function PortalHubPage() {
 
 export function AppRouter() {
   return (
-    <Routes>
-      <Route path="/" element={<RootRedirect />} />
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/" element={<RootRedirect />} />
 
-      {/* Public Auth & Onboarding */}
-      <Route element={<RedirectIfAuthenticated />}>
-        <Route path="/login" element={<LoginPage />} />
-      </Route>
-      <Route
-        path="/register-institution"
-        element={<RegisterInstitutionPage />}
-      />
-      <Route
-        path="/register-institution/confirmation"
-        element={<RegisterInstitutionConfirmationPage />}
-      />
-
-      {/* Authenticated Routes */}
-      <Route element={<RequireAuth />}>
-        <Route path="/portal" element={<PortalHubPage />} />
-
-        {/* Student Portal */}
-        <Route path="/student" element={<StudentLayout />}>
-          <Route
-            index
-            element={<Navigate to="/student/schedule" replace />}
-          />
-          <Route path="schedule" element={<StudentWeeklySchedulePage />} />
-          <Route path="grades" element={<StudentGradesPage />} />
-          <Route path="events" element={<StudentLessonEventsPage />} />
+        {/* Public Auth & Onboarding */}
+        <Route element={<RedirectIfAuthenticated />}>
+          <Route path="/login" element={<LoginPage />} />
         </Route>
+        <Route
+          path="/register-institution"
+          element={<RegisterInstitutionPage />}
+        />
+        <Route
+          path="/register-institution/confirmation"
+          element={<RegisterInstitutionConfirmationPage />}
+        />
 
-        {/* Teacher Portal */}
-        <Route path="/teacher" element={<TeacherLayout />}>
-          <Route
-            index
-            element={<Navigate to="/teacher/classes" replace />}
-          />
-          <Route path="classes" element={<TeacherClassesPage />} />
-          <Route
-            path="classes/:classId/attendance"
-            element={<TeacherClassAttendancePage />}
-          />
-          <Route
-            path="classes/:classId/assessments"
-            element={<TeacherAssessmentsPage />}
-          />
-          <Route
-            path="classes/:classId/assessments/:assessmentId"
-            element={<TeacherGradeEntryPage />}
-          />
-          <Route
-            path="justifications"
-            element={<TeacherJustificationsPage />}
-          />
-          <Route
-            path="justifications/:requestId"
-            element={<TeacherJustificationDetailPage />}
-          />
-        </Route>
+        {/* Authenticated Routes */}
+        <Route element={<RequireAuth />}>
+          <Route path="/portal" element={<PortalHubPage />} />
 
-        {/* Platform Admin Portal */}
-        <Route element={<RequirePlatformAdmin />}>
-          <Route path="/admin" element={<AdminLayout />}>
+          {/* Student Portal */}
+          <Route path="/student" element={<StudentLayout />}>
             <Route
               index
-              element={<Navigate to="/admin/institutions" replace />}
+              element={<Navigate to="/student/schedule" replace />}
             />
-            <Route path="institutions" element={<AdminInstitutionsPage />} />
+            <Route path="schedule" element={<StudentWeeklySchedulePage />} />
+            <Route path="grades" element={<StudentGradesPage />} />
+            <Route path="events" element={<StudentLessonEventsPage />} />
+          </Route>
+
+          {/* Teacher Portal */}
+          <Route path="/teacher" element={<TeacherLayout />}>
             <Route
-              path="requests"
-              element={<AdminRegistrationRequestsPage />}
+              index
+              element={<Navigate to="/teacher/classes" replace />}
             />
-            <Route path="users" element={<AdminUsersPage />} />
-            <Route path="users/:userId" element={<AdminUserDetailPage />} />
+            <Route path="classes" element={<TeacherClassesPage />} />
+            <Route
+              path="classes/:classId/attendance"
+              element={<TeacherClassAttendancePage />}
+            />
+            <Route
+              path="classes/:classId/assessments"
+              element={<TeacherAssessmentsPage />}
+            />
+            <Route
+              path="classes/:classId/assessments/:assessmentId"
+              element={<TeacherGradeEntryPage />}
+            />
+            <Route
+              path="justifications"
+              element={<TeacherJustificationsPage />}
+            />
+            <Route
+              path="justifications/:offeringId/:requestId"
+              element={<TeacherJustificationDetailPage />}
+            />
+          </Route>
+
+          {/* Platform Admin Portal */}
+          <Route element={<RequirePlatformAdmin />}>
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route
+                index
+                element={<Navigate to="/admin/institutions" replace />}
+              />
+              <Route path="institutions" element={<AdminInstitutionsPage />} />
+              <Route
+                path="requests"
+                element={<AdminRegistrationRequestsPage />}
+              />
+              <Route path="users" element={<AdminUsersPage />} />
+              <Route path="users/:userId" element={<AdminUserDetailPage />} />
+            </Route>
           </Route>
         </Route>
-      </Route>
 
-      <Route path="*" element={<RootRedirect />} />
-    </Routes>
+        <Route path="*" element={<RootRedirect />} />
+      </Routes>
+    </Suspense>
   )
 }

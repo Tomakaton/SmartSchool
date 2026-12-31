@@ -9,6 +9,18 @@ export type RegistrationRequestDecision = 'APPROVED' | 'REJECTED'
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER'
 
+export type AssessmentType =
+  | 'TEST'
+  | 'QUIZ'
+  | 'PROJECT'
+  | 'HOMEWORK'
+  | 'EXAM'
+  | 'LAB'
+  | 'PARTICIPATION'
+  | 'OTHER'
+
+export type LessonEventType = 'ABSENT' | 'LATE'
+
 export type RoleName =
   | 'PLATFORM_ADMIN'
   | 'INSTITUTION_ADMIN'
