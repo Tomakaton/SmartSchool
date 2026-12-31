@@ -15,7 +15,8 @@ namespace SmartSchool.API.Controllers;
 [Authorize(Policy = PolicyNames.Teacher)]
 public class TeachersController(
     ITeacherOfferingService teacherOfferingService,
-    ITeacherAttendanceService teacherAttendanceService) : ApiControllerBase
+    ITeacherAttendanceService teacherAttendanceService,
+    ITeacherJustificationService teacherJustificationService) : ApiControllerBase
 {
     /// <summary>Returns the active course offerings assigned to the teacher within the institution.</summary>
     [HttpGet("course-offerings")]
@@ -181,6 +182,90 @@ public class TeachersController(
             offeringId,
             lessonId,
             eventId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Returns a paginated list of justification requests for a course offering.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/justification-requests")]
+    public async Task<ActionResult<PagedResponse<JustificationRequestSummaryResponse>>> GetJustificationRequests(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        [FromQuery] bool? wasHandled = null,
+        [FromQuery] int page = PaginationDefaults.DefaultPage,
+        [FromQuery] int limit = PaginationDefaults.DefaultLimit,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await teacherJustificationService.GetJustificationRequestsAsync(
+            institutionId,
+            offeringId,
+            wasHandled,
+            page,
+            limit,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Returns full details of a specific justification request.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpGet("course-offerings/{offeringId:guid}/justification-requests/{justificationRequestId:long}")]
+    public async Task<ActionResult<JustificationRequestDetailResponse>> GetJustificationRequestDetail(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        long justificationRequestId,
+        CancellationToken cancellationToken)
+    {
+        var result = await teacherJustificationService.GetJustificationRequestDetailAsync(
+            institutionId,
+            offeringId,
+            justificationRequestId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
+
+    /// <summary>Approves or rejects a student's justification request.</summary>
+    [Authorize(Policy = PolicyNames.CourseInstructor)]
+    [HttpPut("course-offerings/{offeringId:guid}/justification-requests/{justificationRequestId:long}")]
+    public async Task<ActionResult> ReviewJustificationRequest(
+        Guid institutionId,
+        Guid teacherId,
+        Guid offeringId,
+        long justificationRequestId,
+        ReviewJustificationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await teacherJustificationService.ReviewJustificationRequestAsync(
+            institutionId,
+            offeringId,
+            justificationRequestId,
+            callerUserId,
+            request,
             cancellationToken);
 
         if (!result.Succeeded)
