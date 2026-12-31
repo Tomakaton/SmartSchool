@@ -10,4 +10,6 @@ public static class PolicyNames
     public const string Student = "Student";
     public const string Parent = "Parent";
     public const string StudentOrParent = "StudentOrParent";
+    public const string CourseInstructor = "CourseInstructor";
+    public const string CourseLeadInstructor = "CourseLeadInstructor";
 }

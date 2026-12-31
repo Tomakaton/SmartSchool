@@ -75,6 +75,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRoleResolutionService, RoleResolutionService>();
         services.AddScoped<IAuthorizationHandler, InstitutionRoleHandler>();
         services.AddScoped<IAuthorizationHandler, PlatformAdminHandler>();
+        services.AddScoped<IAuthorizationHandler, CourseInstructorHandler>();
         services.AddScoped<DbSeeder>();
 
         return services;
