@@ -160,4 +160,31 @@ public class StudentsController(IStudentPortalService studentPortalService) : Ap
 
         return Ok(result.Value);
     }
+
+    /// <summary>Returns the student's weekly schedule in the institution's current active semester.</summary>
+    [Authorize(Policy = PolicyNames.StudentOrParent)]
+    [HttpGet("schedule")]
+    public async Task<ActionResult<IReadOnlyList<StudentScheduleItemResponse>>> GetSchedule(
+        Guid institutionId,
+        Guid studentId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var callerUserId))
+        {
+            return FailureProblem("Invalid access token.", ResultErrorKind.Unauthorized);
+        }
+
+        var result = await studentPortalService.GetScheduleAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
 }

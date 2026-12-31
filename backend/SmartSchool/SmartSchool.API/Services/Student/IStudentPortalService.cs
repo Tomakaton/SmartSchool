@@ -44,4 +44,10 @@ public interface IStudentPortalService
         Guid callerUserId,
         Guid studentId,
         CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<StudentScheduleItemResponse>>> GetScheduleAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        CancellationToken cancellationToken = default);
 }

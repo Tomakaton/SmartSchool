@@ -221,6 +221,47 @@ public class StudentPortalServiceTests
         });
     }
 
+    [Test]
+    public async Task GetScheduleAsync_ReturnsActiveCurrentTermTemplatesAndExcludesEndedOrInactive()
+    {
+        var activeOffering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _currentTerm.Id, Name = "Math A", GradeLevel = 12, Units = 5 };
+        var droppedOffering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _currentTerm.Id, Name = "Math Dropped", GradeLevel = 12, Units = 5 };
+        var oldOffering = new CourseOffering { InstitutionId = _school.Id, CourseId = _mathCourse.Id, TermId = _oldTerm.Id, Name = "Math Old", GradeLevel = 11, Units = 5 };
+        _dbContext.CourseOfferings.AddRange(activeOffering, droppedOffering, oldOffering);
+        await _dbContext.SaveChangesAsync();
+
+        var today = DateOnly.FromDateTime(FixedUtcNow.UtcDateTime);
+        _dbContext.CourseInstructors.Add(new CourseInstructor { CourseOfferingId = activeOffering.Id, InstructorUserId = _teacher.Id, InstructorRole = InstructorRole.Primary });
+        _dbContext.Enrollments.AddRange(
+            new Enrollment { CourseOfferingId = activeOffering.Id, StudentUserId = _student.Id, Status = EnrollmentStatus.Active, EnrolledFrom = today.AddDays(-5) },
+            new Enrollment { CourseOfferingId = droppedOffering.Id, StudentUserId = _student.Id, Status = EnrollmentStatus.Ended, EnrolledFrom = today.AddDays(-10), EnrolledTo = today.AddDays(-1) },
+            new Enrollment { CourseOfferingId = oldOffering.Id, StudentUserId = _student.Id, Status = EnrollmentStatus.Active, EnrolledFrom = today.AddDays(-100) });
+        _dbContext.LessonTemplates.AddRange(
+            new LessonTemplate { CourseOfferingId = activeOffering.Id, RoomId = _room303.Id, DayOfWeek = 1, StartTime = new(12, 0), EndTime = new(14, 0), IsActive = true },
+            new LessonTemplate { CourseOfferingId = activeOffering.Id, RoomId = _room303.Id, DayOfWeek = 3, StartTime = new(12, 0), EndTime = new(14, 0), IsActive = false },
+            new LessonTemplate { CourseOfferingId = droppedOffering.Id, RoomId = _room303.Id, DayOfWeek = 2, StartTime = new(10, 0), EndTime = new(11, 30), IsActive = true },
+            new LessonTemplate { CourseOfferingId = oldOffering.Id, RoomId = _room303.Id, DayOfWeek = 4, StartTime = new(10, 0), EndTime = new(11, 30), IsActive = true });
+        await _dbContext.SaveChangesAsync();
+
+        var selfSchedule = await _service.GetScheduleAsync(_school.Id, _student.Id, _student.Id);
+        var parentSchedule = await _service.GetScheduleAsync(_school.Id, _linkedParent.Id, _student.Id);
+        var strangerSchedule = await _service.GetScheduleAsync(_school.Id, _unlinkedParent.Id, _student.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(selfSchedule.Succeeded, Is.True, selfSchedule.Error);
+            Assert.That(selfSchedule.Value, Has.Count.EqualTo(1));
+            Assert.That(selfSchedule.Value![0].DayOfTheWeek, Is.EqualTo(1));
+            Assert.That(selfSchedule.Value[0].Room, Is.EqualTo("303"));
+            Assert.That(selfSchedule.Value[0].CourseName, Is.EqualTo("Mathematics"));
+            Assert.That(selfSchedule.Value[0].InstructorName, Is.EqualTo("Albert Einstein"));
+            Assert.That(parentSchedule.Succeeded, Is.True);
+            Assert.That(parentSchedule.Value, Has.Count.EqualTo(1));
+            Assert.That(strangerSchedule.Succeeded, Is.False);
+            Assert.That(strangerSchedule.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+        });
+    }
+
     private static User CreateUser(
         string email,
         string firstName,

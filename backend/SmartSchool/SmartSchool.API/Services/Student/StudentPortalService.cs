@@ -350,6 +350,85 @@ public sealed class StudentPortalService(
         return Result<IReadOnlyList<StudentFinalOutcomeResponse>>.Success(outcomes);
     }
 
+    /// <inheritdoc />
+    public async Task<Result<IReadOnlyList<StudentScheduleItemResponse>>> GetScheduleAsync(
+        Guid institutionId,
+        Guid callerUserId,
+        Guid studentId,
+        CancellationToken cancellationToken = default)
+    {
+        var (today, accessError) = await ResolveAndAuthorizeAccessAsync(
+            institutionId,
+            callerUserId,
+            studentId,
+            allowParent: true,
+            cancellationToken);
+        if (accessError is not null)
+        {
+            return Result<IReadOnlyList<StudentScheduleItemResponse>>.Failure(accessError.Error!, accessError.ErrorKind);
+        }
+
+        var currentTermId = await GetCurrentTermIdAsync(institutionId, cancellationToken);
+        if (currentTermId is null)
+        {
+            return Result<IReadOnlyList<StudentScheduleItemResponse>>.Success([]);
+        }
+
+        var activeOfferingIds = await dbContext.Enrollments
+            .AsNoTracking()
+            .Where(enrollment =>
+                enrollment.StudentUserId == studentId
+                && enrollment.Status == EnrollmentStatus.Active
+                && enrollment.EnrolledFrom <= today
+                && (enrollment.EnrolledTo == null || enrollment.EnrolledTo >= today)
+                && enrollment.CourseOffering.InstitutionId == institutionId
+                && enrollment.CourseOffering.TermId == currentTermId.Value)
+            .Select(enrollment => enrollment.CourseOfferingId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        if (activeOfferingIds.Count == 0)
+        {
+            return Result<IReadOnlyList<StudentScheduleItemResponse>>.Success([]);
+        }
+
+        var rows = await dbContext.LessonTemplates
+            .AsNoTracking()
+            .Where(template => template.IsActive && activeOfferingIds.Contains(template.CourseOfferingId))
+            .OrderBy(template => template.DayOfWeek)
+            .ThenBy(template => template.StartTime)
+            .ThenBy(template => template.Id)
+            .Select(template => new
+            {
+                template.Id,
+                template.CourseOfferingId,
+                template.DayOfWeek,
+                template.StartTime,
+                template.EndTime,
+                Room = template.Room.RoomNumber,
+                CourseName = template.CourseOffering.Course.Name
+            })
+            .ToListAsync(cancellationToken);
+
+        var instructorNames = await LoadPrimaryInstructorNamesByOfferingAsync(
+            rows.Select(row => row.CourseOfferingId).Distinct().ToList(),
+            today,
+            cancellationToken);
+
+        IReadOnlyList<StudentScheduleItemResponse> schedule = rows
+            .Select(row => new StudentScheduleItemResponse(
+                row.Id,
+                row.DayOfWeek,
+                row.StartTime,
+                row.EndTime,
+                row.Room,
+                row.CourseName,
+                instructorNames.GetValueOrDefault(row.CourseOfferingId, string.Empty)))
+            .ToList();
+
+        return Result<IReadOnlyList<StudentScheduleItemResponse>>.Success(schedule);
+    }
+
     private async Task<(DateOnly Today, Result? Error)> ResolveAndAuthorizeAccessAsync(
         Guid institutionId,
         Guid callerUserId,
