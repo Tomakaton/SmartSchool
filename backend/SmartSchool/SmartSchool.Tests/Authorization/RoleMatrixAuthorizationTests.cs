@@ -405,4 +405,36 @@ public class RoleMatrixAuthorizationTests
                 $"Expected InstitutionsController.GetProfile to {(expectedAllowed ? "allow" : "deny")} {roleName}.");
         }
     }
+
+    [TestCase(nameof(StudentsController.GetParentsInfo), PolicyNames.Student)]
+    [TestCase(nameof(StudentsController.SubmitJustification), PolicyNames.Student)]
+    [TestCase(nameof(StudentsController.GetLessonEvents), PolicyNames.StudentOrParent)]
+    [TestCase(nameof(StudentsController.GetGrades), PolicyNames.StudentOrParent)]
+    [TestCase(nameof(StudentsController.GetFinalOutcomes), PolicyNames.StudentOrParent)]
+    [TestCase(nameof(StudentsController.GetSchedule), PolicyNames.StudentOrParent)]
+    public async Task StudentsController_Actions_EnforceExpectedPolicyAcrossAllRoles(
+        string actionName,
+        string expectedPolicy)
+    {
+        var method = typeof(StudentsController).GetMethod(actionName)!;
+        var policy = method.GetCustomAttribute<AuthorizeAttribute>()?.Policy;
+        Assert.That(policy, Is.EqualTo(expectedPolicy));
+
+        var institution = await AddInstitutionAsync(InstitutionStatus.Active);
+
+        foreach (var roleName in RoleNames.All)
+        {
+            var user = await AddUserAsync();
+            var isPlatformRole = roleName == RoleNames.PlatformAdmin;
+            await AssignRoleAsync(user.Id, roleName, isPlatformRole ? null : institution.Id);
+
+            var expectedAllowed = AllowedPoliciesByRole[roleName].Contains(policy!);
+            var result = await AuthorizeAsync(user.Id, institution.Id, policy!);
+
+            Assert.That(
+                result.Succeeded,
+                Is.EqualTo(expectedAllowed),
+                $"Expected StudentsController.{actionName} ({policy}) to {(expectedAllowed ? "allow" : "deny")} {roleName}.");
+        }
+    }
 }
