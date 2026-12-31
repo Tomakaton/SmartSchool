@@ -54,4 +54,14 @@ public interface IInstitutionUserService
         int page,
         int limit,
         CancellationToken cancellationToken = default);
+
+    Task<Result> SendMagicLinkAsync(
+        Guid institutionId,
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<BatchMagicLinkResponse>> SendBatchMagicLinksAsync(
+        Guid institutionId,
+        BatchMagicLinkRequest request,
+        CancellationToken cancellationToken = default);
 }

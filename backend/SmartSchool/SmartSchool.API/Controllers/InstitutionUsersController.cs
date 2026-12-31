@@ -142,4 +142,38 @@ public class InstitutionUsersController(IInstitutionUserService institutionUserS
         [FromQuery] int limit = PaginationDefaults.DefaultLimit,
         CancellationToken cancellationToken = default) =>
         Ok(await institutionUserService.GetParentsAsync(institutionId, page, limit, cancellationToken));
+
+    /// <summary>Generates and sends a magic-link invitation for an unactivated institution user.</summary>
+    [HttpPost("users/{userId:guid}/magic-link")]
+    public async Task<ActionResult> SendMagicLink(
+        Guid institutionId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var result = await institutionUserService.SendMagicLinkAsync(institutionId, userId, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>Triggers batch magic-link invitations for multiple unactivated institution users.</summary>
+    [HttpPost("users/batch-magic-link")]
+    public async Task<ActionResult<BatchMagicLinkResponse>> SendBatchMagicLinks(
+        Guid institutionId,
+        BatchMagicLinkRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await institutionUserService.SendBatchMagicLinksAsync(institutionId, request, cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            return FailureProblem(result.Error, result.ErrorKind);
+        }
+
+        return Ok(result.Value);
+    }
 }

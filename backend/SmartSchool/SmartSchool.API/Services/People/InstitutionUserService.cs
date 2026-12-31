@@ -6,6 +6,7 @@ using SmartSchool.API.Contracts.People;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
+using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.Users;
 
 namespace SmartSchool.API.Services.People;
@@ -14,6 +15,8 @@ namespace SmartSchool.API.Services.People;
 public sealed class InstitutionUserService(
     ApplicationDbContext dbContext,
     IRoleResolutionService roleResolutionService,
+    IVerificationTokenService verificationTokenService,
+    IAuthEmailSender emailSender,
     TimeProvider? timeProvider = null) : IInstitutionUserService
 {
     private static readonly EmailAddressAttribute EmailValidator = new();
@@ -433,6 +436,104 @@ public sealed class InstitutionUserService(
         int limit,
         CancellationToken cancellationToken = default) =>
         GetActivePeopleByRoleAsync(institutionId, RoleNames.Parent, page, limit, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Result> SendMagicLinkAsync(
+        Guid institutionId,
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var user = await dbContext.Users
+            .AsNoTracking()
+            .Where(candidate =>
+                candidate.Id == userId
+                && candidate.RoleAssignments.Any(assignment =>
+                    assignment.InstitutionId == institutionId
+                    && assignment.Role.IsActive
+                    && assignment.ValidFrom <= today.Value
+                    && (assignment.ValidTo == null || assignment.ValidTo >= today.Value)))
+            .Select(candidate => new { candidate.Id, candidate.Email, candidate.IsActivated })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (user is null)
+        {
+            return Result.Failure("User was not found in this institution.", ResultErrorKind.NotFound);
+        }
+
+        if (user.IsActivated)
+        {
+            return Result.Failure("User account is already activated.", ResultErrorKind.Conflict);
+        }
+
+        var issued = await verificationTokenService.IssueAsync(
+            user.Id,
+            VerificationTokenType.MagicLink,
+            cancellationToken);
+
+        await emailSender.SendMagicLinkAsync(user.Email, issued.RawToken, issued.ExpiresAt, cancellationToken);
+        return Result.Success();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<BatchMagicLinkResponse>> SendBatchMagicLinksAsync(
+        Guid institutionId,
+        BatchMagicLinkRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.UserIds is null || request.UserIds.Count == 0)
+        {
+            return Result<BatchMagicLinkResponse>.Failure(
+                "At least one user ID must be provided.",
+                ResultErrorKind.Validation);
+        }
+
+        var today = await dbContext.GetInstitutionTodayAsync(institutionId, _timeProvider, cancellationToken);
+        if (today is null)
+        {
+            return Result<BatchMagicLinkResponse>.Failure("Institution was not found.", ResultErrorKind.NotFound);
+        }
+
+        var distinctIds = request.UserIds.Distinct().ToList();
+        var membersById = await dbContext.Users
+            .AsNoTracking()
+            .Where(candidate =>
+                distinctIds.Contains(candidate.Id)
+                && candidate.RoleAssignments.Any(assignment =>
+                    assignment.InstitutionId == institutionId
+                    && assignment.Role.IsActive
+                    && assignment.ValidFrom <= today.Value
+                    && (assignment.ValidTo == null || assignment.ValidTo >= today.Value)))
+            .Select(candidate => new { candidate.Id, candidate.Email, candidate.IsActivated })
+            .ToDictionaryAsync(candidate => candidate.Id, cancellationToken);
+
+        var sentCount = 0;
+        var failedCount = 0;
+
+        foreach (var userId in distinctIds)
+        {
+            if (!membersById.TryGetValue(userId, out var user) || user.IsActivated)
+            {
+                failedCount++;
+                continue;
+            }
+
+            var issued = await verificationTokenService.IssueAsync(
+                user.Id,
+                VerificationTokenType.MagicLink,
+                cancellationToken);
+
+            await emailSender.SendMagicLinkAsync(user.Email, issued.RawToken, issued.ExpiresAt, cancellationToken);
+            sentCount++;
+        }
+
+        return Result<BatchMagicLinkResponse>.Success(new BatchMagicLinkResponse(sentCount, failedCount));
+    }
 
     private async Task<PagedResponse<InstitutionPersonSummaryResponse>> GetActivePeopleByRoleAsync(
         Guid institutionId,

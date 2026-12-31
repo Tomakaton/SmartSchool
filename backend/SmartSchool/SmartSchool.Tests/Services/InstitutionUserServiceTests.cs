@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using SmartSchool.API.Contracts.Common;
 using SmartSchool.API.Contracts.People;
 using SmartSchool.API.Data;
 using SmartSchool.API.Models;
 using SmartSchool.API.Models.Enums;
+using SmartSchool.API.Options;
+using SmartSchool.API.Services.Auth;
 using SmartSchool.API.Services.People;
 using SmartSchool.API.Services.Users;
 using SmartSchool.Tests.TestHelpers;
@@ -21,6 +24,7 @@ public class InstitutionUserServiceTests
     private MemoryCache _cache = null!;
     private FixedTimeProvider _timeProvider = null!;
     private RoleResolutionService _roleResolutionService = null!;
+    private RecordingAuthEmailSender _emailSender = null!;
     private InstitutionUserService _service = null!;
     private Institution _schoolA = null!;
     private Institution _schoolB = null!;
@@ -36,7 +40,22 @@ public class InstitutionUserServiceTests
         _cache = new MemoryCache(new MemoryCacheOptions());
         _timeProvider = new FixedTimeProvider(FixedUtcNow);
         _roleResolutionService = new RoleResolutionService(_dbContext, _cache, _timeProvider);
-        _service = new InstitutionUserService(_dbContext, _roleResolutionService, _timeProvider);
+        _emailSender = new RecordingAuthEmailSender();
+        var tokenService = new TokenService(Options.Create(new JwtSettings
+        {
+            Issuer = "SmartSchool.Tests",
+            Audience = "SmartSchool.Tests.Client",
+            SigningKey = "unit-test-signing-key-that-is-at-least-32-bytes-long",
+            AccessTokenExpiryMinutes = 15,
+            RefreshTokenExpiryDays = 30
+        }));
+        var verificationTokenService = new VerificationTokenService(_dbContext, tokenService, _timeProvider);
+        _service = new InstitutionUserService(
+            _dbContext,
+            _roleResolutionService,
+            verificationTokenService,
+            _emailSender,
+            _timeProvider);
 
         foreach (var roleName in RoleNames.All)
         {
@@ -309,6 +328,89 @@ public class InstitutionUserServiceTests
             Assert.That(teachers.Items[0].FirstName, Is.EqualTo("Albert"));
             Assert.That(parents.Total, Is.EqualTo(1));
             Assert.That(parents.Items[0].FirstName, Is.EqualTo("Parent"));
+        });
+    }
+
+    [Test]
+    public async Task SendMagicLinkAsync_IssuesAndRevokesPriorTokensAndRejectsActivatedOrForeignUsers()
+    {
+        var unactivated = (await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("invite@example.com", "New", "User", RoleNames.Student))).Value!;
+
+        var activated = new User
+        {
+            Email = "active@example.com",
+            PasswordHash = "hash",
+            IsActivated = true,
+            DateCreated = FixedUtcNow.UtcDateTime
+        };
+        _dbContext.Users.Add(activated);
+        _dbContext.UserInfos.Add(new UserInfo { UserId = activated.Id, User = activated, FirstName = "Act", LastName = "User" });
+        await _dbContext.SaveChangesAsync();
+        await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("active@example.com", "Act", "User", RoleNames.Teacher));
+
+        var firstSend = await _service.SendMagicLinkAsync(_schoolA.Id, unactivated.UserId);
+        var secondSend = await _service.SendMagicLinkAsync(_schoolA.Id, unactivated.UserId);
+        var activatedAttempt = await _service.SendMagicLinkAsync(_schoolA.Id, activated.Id);
+        var crossTenantAttempt = await _service.SendMagicLinkAsync(_schoolB.Id, unactivated.UserId);
+
+        var tokens = await _dbContext.VerificationTokens
+            .Where(t => t.UserId == unactivated.UserId)
+            .OrderBy(t => t.Id)
+            .ToListAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstSend.Succeeded, Is.True, firstSend.Error);
+            Assert.That(secondSend.Succeeded, Is.True, secondSend.Error);
+            Assert.That(_emailSender.SentMagicLinks, Has.Count.EqualTo(2));
+            Assert.That(tokens, Has.Count.EqualTo(2));
+            Assert.That(tokens[0].RevokedAt, Is.Not.Null);
+            Assert.That(tokens[1].RevokedAt, Is.Null);
+            Assert.That(activatedAttempt.Succeeded, Is.False);
+            Assert.That(activatedAttempt.ErrorKind, Is.EqualTo(ResultErrorKind.Conflict));
+            Assert.That(crossTenantAttempt.Succeeded, Is.False);
+            Assert.That(crossTenantAttempt.ErrorKind, Is.EqualTo(ResultErrorKind.NotFound));
+        });
+    }
+
+    [Test]
+    public async Task SendBatchMagicLinksAsync_SendsEligibleDeduplicatesAndCountsFailures()
+    {
+        var user1 = (await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("u1@example.com", "One", "Student", RoleNames.Student))).Value!;
+        var user2 = (await _service.ProvisionUserAsync(
+            _schoolB.Id,
+            new ProvisionUserRequest("u2@example.com", "Foreign", "Student", RoleNames.Student))).Value!;
+
+        var activeUser = new User
+        {
+            Email = "already@example.com",
+            PasswordHash = "hash",
+            IsActivated = true,
+            DateCreated = FixedUtcNow.UtcDateTime
+        };
+        _dbContext.Users.Add(activeUser);
+        _dbContext.UserInfos.Add(new UserInfo { UserId = activeUser.Id, User = activeUser, FirstName = "Already", LastName = "Active" });
+        await _dbContext.SaveChangesAsync();
+        await _service.ProvisionUserAsync(
+            _schoolA.Id,
+            new ProvisionUserRequest("already@example.com", "Already", "Active", RoleNames.Parent));
+
+        var result = await _service.SendBatchMagicLinksAsync(
+            _schoolA.Id,
+            new BatchMagicLinkRequest([user1.UserId, user1.UserId, user2.UserId, activeUser.Id, Guid.NewGuid()]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            Assert.That(result.Value!.SentCount, Is.EqualTo(1));
+            Assert.That(result.Value.FailedCount, Is.EqualTo(3));
+            Assert.That(_emailSender.SentMagicLinks, Has.Count.EqualTo(1));
         });
     }
 
