@@ -14,6 +14,8 @@ import {
 import { z } from 'zod'
 import { useAuth } from '@/app/authContextValue'
 import { changePasswordRequest, getUserInfo } from '@/features/auth/api'
+import { useStudentParentsInfo } from '@/features/student/queries'
+import { useStudentScope } from '@/features/student/useStudentScope'
 import { applyApiFieldErrors, getErrorMessage } from '@/shared/api'
 import {
   AlertBanner,
@@ -73,6 +75,7 @@ export function AccountSettingsModal({
   onOpenChange,
 }: AccountSettingsModalProps) {
   const { user, memberships, primaryRoleLabel, logout } = useAuth()
+  const { scope: studentScope } = useStudentScope()
   const [activeTab, setActiveTab] = useState<SettingsTab>('personal')
   const [showChangePassword, setShowChangePassword] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -85,6 +88,11 @@ export function AccountSettingsModal({
     enabled: open && Boolean(user?.id),
     retry: false,
   })
+
+  const parentsInfoQuery = useStudentParentsInfo(
+    studentScope,
+    open && activeTab === 'personal',
+  )
 
   const {
     register,
@@ -281,6 +289,63 @@ export function AccountSettingsModal({
                     />
                   </div>
                 )}
+
+                {studentScope ? (
+                  <div className="flex flex-col gap-4 border-t border-border-divider pt-6">
+                    <div>
+                      <h3 className="text-[18px] font-semibold text-ink">
+                        פרטי הורים
+                      </h3>
+                      <p className="mt-0.5 text-[13px] text-muted">
+                        הורים או אפוטרופוסים המקושרים לחשבון התלמיד
+                      </p>
+                    </div>
+
+                    {parentsInfoQuery.isPending ? (
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <Skeleton className="h-28 w-full rounded-card" />
+                        <Skeleton className="h-28 w-full rounded-card" />
+                      </div>
+                    ) : (parentsInfoQuery.data?.length ?? 0) === 0 ? (
+                      <p className="text-[14px] text-muted">
+                        לא נמצאו פרטי הורים מקושרים.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {parentsInfoQuery.data?.map((parent, index) => (
+                          <div
+                            key={parent.id}
+                            className="flex flex-col gap-3 rounded-card border border-border-shell bg-sidebar/50 p-4"
+                          >
+                            <p className="text-[13px] font-semibold text-muted">
+                              הורה {index + 1}
+                            </p>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                              <DetailRow
+                                label="שם פרטי"
+                                value={parent.firstName}
+                              />
+                              <DetailRow
+                                label="שם משפחה"
+                                value={parent.lastName}
+                              />
+                              <DetailRow
+                                label="תעודת זהות"
+                                value={parent.governmentId ?? '—'}
+                                dir="ltr"
+                              />
+                              <DetailRow
+                                label="טלפון"
+                                value={parent.phoneNumber ?? '—'}
+                                dir="ltr"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
               </div>
             ) : !showChangePassword ? (
               <div className="flex flex-col gap-6 pe-10">
