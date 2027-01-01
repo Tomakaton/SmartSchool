@@ -1,49 +1,82 @@
-export type ScheduleDayOfWeek = 0 | 1 | 2 | 3 | 4 | 5
+import type { AssessmentType, LessonEventType } from '@/shared/api'
+
+export interface StudentScope {
+  institutionId: string
+  studentId: string
+}
 
 export type ScheduleColorKey = 'rose' | 'amber' | 'mint' | 'sky' | 'lilac'
 
-export interface StudentLessonBlock {
-  id: string
-  dayOfWeek: ScheduleDayOfWeek
-  startHour: number
-  startMinute: number
-  durationMinutes: number
-  subject: string
-  teacherName: string
+export interface StudentPagedParams {
+  page?: number
+  limit?: number
+}
+
+export interface StudentScheduleItemResponse {
+  id: number
+  dayOfTheWeek: number
+  startTime: string
+  endTime: string
   room: string
-  colorKey: ScheduleColorKey
-  notes?: string
+  courseName: string
+  instructorName: string
 }
 
-export interface StudentGradeItem {
+export interface StudentGradeAssessmentResponse {
   id: string
-  title: string
-  assessmentTypeLabel: string
-  subject: string
-  teacherName: string
-  weightPercent: number
+  name: string
+  type: AssessmentType
+  weight: number
+  maxScore: number
+  courseName: string
+  instructorName: string
+}
+
+export interface StudentGradeResponse {
+  id: string
   score: number
-  date: string
+  assessment: StudentGradeAssessmentResponse
 }
 
-export type LessonEventType = 'ABSENCE' | 'LATE' | 'GOOD_WORD' | 'DISRUPTION'
+export interface StudentFinalOutcomeResponse {
+  courseOfferingId: string
+  courseName: string
+  finalScore: number
+  version: number
+  calculatedAt: string
+  isFinal: boolean
+}
 
-export type JustificationStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED'
-
-export interface StudentLessonEvent {
+export interface StudentLessonEventLessonResponse {
   id: string
-  type: LessonEventType
-  typeLabel: string
-  subject: string
-  teacherName: string
-  periodNumber: number
+  courseName: string
+  instructorName: string
   date: string
-  notes?: string
-  justificationStatus: JustificationStatus
-  justificationReason?: string
+  startTime: string
+}
+
+export interface StudentLessonEventResponse {
+  id: number
+  type: LessonEventType
+  isJustified: boolean
+  lesson: StudentLessonEventLessonResponse
 }
 
 export interface SubmitJustificationRequest {
-  eventId: string
-  reason: string
+  message: string
+}
+
+export interface SubmitJustificationResponse {
+  id: number
+  message: string
+  sentAt: string
+  wasHandled: boolean
+}
+
+export interface StudentParentInfoResponse {
+  id: string
+  firstName: string
+  lastName: string
+  governmentId: string | null
+  phoneNumber: string | null
 }

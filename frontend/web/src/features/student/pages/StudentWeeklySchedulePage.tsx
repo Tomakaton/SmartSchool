@@ -1,31 +1,37 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Calendar, Clock, MapPin, User } from 'lucide-react'
-import { useStudentWeeklySchedule } from '@/features/student/queries'
+import { useStudentSchedule } from '@/features/student/queries'
 import type {
   ScheduleColorKey,
-  ScheduleDayOfWeek,
-  StudentLessonBlock,
+  StudentScheduleItemResponse,
 } from '@/features/student/types'
+import { useStudentScope } from '@/features/student/useStudentScope'
+import { getErrorMessage } from '@/shared/api'
 import { PageHeader } from '@/shared/layout'
-import { Button, EmptyState, Modal, Skeleton } from '@/shared/ui'
+import { AlertBanner, Button, EmptyState, Modal, Skeleton } from '@/shared/ui'
 import { cn } from '@/shared/utils/cn'
+import { formatTimeOnly, toIsoDayOfWeek } from '@/shared/utils/formatters'
 
-const DAYS: readonly { dayOfWeek: ScheduleDayOfWeek; label: string }[] = [
-  { dayOfWeek: 0, label: 'יום ראשון' },
-  { dayOfWeek: 1, label: 'יום שני' },
-  { dayOfWeek: 2, label: 'יום שלישי' },
-  { dayOfWeek: 3, label: 'יום רביעי' },
-  { dayOfWeek: 4, label: 'יום חמישי' },
-  { dayOfWeek: 5, label: 'יום שישי' },
+/**
+ * Israeli Sunday–Friday school week mapped to ISO day-of-week numbers
+ * matching LessonTemplate.DayOfWeek (1 = Monday ... 7 = Sunday).
+ */
+const DAYS: readonly { isoDay: number; label: string }[] = [
+  { isoDay: 7, label: 'יום ראשון' },
+  { isoDay: 1, label: 'יום שני' },
+  { isoDay: 2, label: 'יום שלישי' },
+  { isoDay: 3, label: 'יום רביעי' },
+  { isoDay: 4, label: 'יום חמישי' },
+  { isoDay: 5, label: 'יום שישי' },
 ]
 
-const START_HOUR = 8
-const END_HOUR = 15
-const HOUR_HEIGHT_PX = 96
-const HOURS = Array.from(
-  { length: END_HOUR - START_HOUR + 1 },
-  (_, index) => START_HOUR + index,
-)
+const COLOR_KEYS: readonly ScheduleColorKey[] = [
+  'rose',
+  'amber',
+  'mint',
+  'sky',
+  'lilac',
+]
 
 const SUBJECT_BLOCK_STYLES: Record<
   ScheduleColorKey,
@@ -38,39 +44,66 @@ const SUBJECT_BLOCK_STYLES: Record<
   lilac: { surface: 'bg-[#e28aff]', accent: 'bg-[#a52fcc]' },
 }
 
-function getDefaultSelectedDay(): ScheduleDayOfWeek {
-  const jsDay = new Date().getDay()
-  if (jsDay >= 0 && jsDay <= 5) {
-    return jsDay as ScheduleDayOfWeek
-  }
-  return 0
+const DEFAULT_START_HOUR = 8
+const DEFAULT_END_HOUR = 15
+const HOUR_HEIGHT_PX = 96
+
+function getDefaultSelectedIsoDay(): number {
+  const isoDay = toIsoDayOfWeek(new Date())
+  return isoDay === 6 ? 7 : isoDay
 }
 
-function formatTimeRange(
-  startHour: number,
-  startMinute: number,
-  durationMinutes: number,
-): string {
-  const totalStart = startHour * 60 + startMinute
-  const totalEnd = totalStart + durationMinutes
-  const formatPart = (mins: number) => {
-    const h = Math.floor(mins / 60)
-    const m = mins % 60
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+function getColorKeyForCourse(courseName: string): ScheduleColorKey {
+  let hash = 0
+  for (let i = 0; i < courseName.length; i += 1) {
+    hash = (hash * 31 + courseName.charCodeAt(i)) | 0
   }
-  return `${formatPart(totalStart)}–${formatPart(totalEnd)}`
+  const index = Math.abs(hash) % COLOR_KEYS.length
+  return COLOR_KEYS[index] ?? 'sky'
+}
+
+function parseTimeToMinutes(value: string): number {
+  const match = value.match(/^(\d{1,2}):(\d{2})/)
+  if (!match) return DEFAULT_START_HOUR * 60
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  return hours * 60 + minutes
+}
+
+function formatTimeRange(startTime: string, endTime: string): string {
+  return `${formatTimeOnly(startTime)}–${formatTimeOnly(endTime)}`
 }
 
 export function StudentWeeklySchedulePage() {
-  const scheduleQuery = useStudentWeeklySchedule()
-  const [selectedDay, setSelectedDay] = useState<ScheduleDayOfWeek>(
-    getDefaultSelectedDay,
+  const { scope } = useStudentScope()
+  const scheduleQuery = useStudentSchedule(scope)
+  const [selectedIsoDay, setSelectedIsoDay] = useState<number>(
+    getDefaultSelectedIsoDay,
   )
   const [selectedLesson, setSelectedLesson] =
-    useState<StudentLessonBlock | null>(null)
+    useState<StudentScheduleItemResponse | null>(null)
 
-  const lessons = scheduleQuery.data ?? []
-  const totalGridHeight = (END_HOUR - START_HOUR + 0.5) * HOUR_HEIGHT_PX
+  const lessons = useMemo(() => scheduleQuery.data ?? [], [scheduleQuery.data])
+
+  const { startHour, endHour, hours } = useMemo(() => {
+    let minHour = DEFAULT_START_HOUR
+    let maxHour = DEFAULT_END_HOUR
+
+    for (const lesson of lessons) {
+      const startMins = parseTimeToMinutes(lesson.startTime)
+      const endMins = parseTimeToMinutes(lesson.endTime)
+      minHour = Math.min(minHour, Math.floor(startMins / 60))
+      maxHour = Math.max(maxHour, Math.ceil(endMins / 60))
+    }
+
+    const hourList = Array.from(
+      { length: maxHour - minHour + 1 },
+      (_, index) => minHour + index,
+    )
+    return { startHour: minHour, endHour: maxHour, hours: hourList }
+  }, [lessons])
+
+  const totalGridHeight = (endHour - startHour + 0.5) * HOUR_HEIGHT_PX
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,6 +111,21 @@ export function StudentWeeklySchedulePage() {
         title="מערכת שעות"
         subtitle="מערכת השיעורים השבועית — לחיצה על שיעור מציגה פרטים מלאים"
       />
+
+      {scheduleQuery.isError ? (
+        <AlertBanner tone="error">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span>{getErrorMessage(scheduleQuery.error)}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void scheduleQuery.refetch()}
+            >
+              ניסיון חוזר
+            </Button>
+          </div>
+        </AlertBanner>
+      ) : null}
 
       {scheduleQuery.isPending ? (
         <Skeleton className="h-140 w-full rounded-card" />
@@ -94,12 +142,12 @@ export function StudentWeeklySchedulePage() {
             <div className="mb-4 grid grid-cols-[52px_repeat(6,minmax(0,1fr))] items-center gap-2.5">
               <div />
               {DAYS.map((day) => {
-                const isActive = day.dayOfWeek === selectedDay
+                const isActive = day.isoDay === selectedIsoDay
                 return (
                   <button
-                    key={day.dayOfWeek}
+                    key={day.isoDay}
                     type="button"
-                    onClick={() => setSelectedDay(day.dayOfWeek)}
+                    onClick={() => setSelectedIsoDay(day.isoDay)}
                     className={cn(
                       'flex h-16 items-center justify-center rounded-card border text-[18px] font-semibold transition-colors duration-150',
                       isActive
@@ -119,8 +167,8 @@ export function StudentWeeklySchedulePage() {
               style={{ height: `${totalGridHeight}px` }}
             >
               {/* Horizontal Hour Gridlines */}
-              {HOURS.map((hour) => {
-                const topPx = (hour - START_HOUR) * HOUR_HEIGHT_PX
+              {hours.map((hour) => {
+                const topPx = (hour - startHour) * HOUR_HEIGHT_PX
                 return (
                   <div
                     key={hour}
@@ -145,22 +193,25 @@ export function StudentWeeklySchedulePage() {
               {/* 6 Day Columns */}
               {DAYS.map((day) => {
                 const dayLessons = lessons.filter(
-                  (lesson) => lesson.dayOfWeek === day.dayOfWeek,
+                  (lesson) => lesson.dayOfTheWeek === day.isoDay,
                 )
 
                 return (
-                  <div key={day.dayOfWeek} className="relative h-full">
+                  <div key={day.isoDay} className="relative h-full">
                     {dayLessons.map((lesson) => {
-                      const startOffsetHours =
-                        lesson.startHour -
-                        START_HOUR +
-                        lesson.startMinute / 60
+                      const startMins = parseTimeToMinutes(lesson.startTime)
+                      const endMins = parseTimeToMinutes(lesson.endTime)
+                      const durationMinutes = Math.max(30, endMins - startMins)
+                      const startOffsetHours = startMins / 60 - startHour
                       const topPx = startOffsetHours * HOUR_HEIGHT_PX
                       const heightPx = Math.max(
                         68,
-                        (lesson.durationMinutes / 60) * HOUR_HEIGHT_PX,
+                        (durationMinutes / 60) * HOUR_HEIGHT_PX,
                       )
-                      const palette = SUBJECT_BLOCK_STYLES[lesson.colorKey]
+                      const palette =
+                        SUBJECT_BLOCK_STYLES[
+                          getColorKeyForCourse(lesson.courseName)
+                        ]
 
                       return (
                         <button
@@ -184,10 +235,10 @@ export function StudentWeeklySchedulePage() {
                             )}
                           />
                           <p className="truncate text-[15px] leading-snug font-semibold text-ink">
-                            {lesson.subject}
+                            {lesson.courseName}
                           </p>
                           <p className="mt-0.5 truncate text-[12px] leading-tight text-ink/85">
-                            {lesson.teacherName}
+                            {lesson.instructorName}
                           </p>
                           <p className="mt-0.5 truncate text-[12px] leading-tight text-ink/75">
                             חדר: {lesson.room}
@@ -208,13 +259,12 @@ export function StudentWeeklySchedulePage() {
         onOpenChange={(open) => {
           if (!open) setSelectedLesson(null)
         }}
-        title={selectedLesson?.subject ?? ''}
+        title={selectedLesson?.courseName ?? ''}
         description={
           selectedLesson
-            ? `${DAYS.find((d) => d.dayOfWeek === selectedLesson.dayOfWeek)?.label ?? ''} · ${formatTimeRange(
-                selectedLesson.startHour,
-                selectedLesson.startMinute,
-                selectedLesson.durationMinutes,
+            ? `${DAYS.find((d) => d.isoDay === selectedLesson.dayOfTheWeek)?.label ?? ''} · ${formatTimeRange(
+                selectedLesson.startTime,
+                selectedLesson.endTime,
               )}`
             : undefined
         }
@@ -234,7 +284,7 @@ export function StudentWeeklySchedulePage() {
                 className="text-muted"
                 aria-hidden="true"
               />
-              <span>מורה: {selectedLesson.teacherName}</span>
+              <span>מורה: {selectedLesson.instructorName}</span>
             </div>
             <div className="flex items-center gap-2.5 text-ink">
               <MapPin
@@ -254,18 +304,11 @@ export function StudentWeeklySchedulePage() {
               />
               <span dir="ltr">
                 {formatTimeRange(
-                  selectedLesson.startHour,
-                  selectedLesson.startMinute,
-                  selectedLesson.durationMinutes,
+                  selectedLesson.startTime,
+                  selectedLesson.endTime,
                 )}
               </span>
             </div>
-            {selectedLesson.notes ? (
-              <div className="mt-1 rounded-card border border-border-shell bg-sidebar p-3.5 text-[13px] text-ink">
-                <p className="font-semibold text-muted">הערת מורה</p>
-                <p className="mt-1">{selectedLesson.notes}</p>
-              </div>
-            ) : null}
           </div>
         ) : null}
       </Modal>
